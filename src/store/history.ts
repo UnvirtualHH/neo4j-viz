@@ -43,4 +43,4 @@ function clearQueryHistory() {
   localStorage.removeItem(HISTORY_KEY);
 }
 
-export { queryHistory, addQueryToHistory, clearQueryHistory };
+export { addQueryToHistory, clearQueryHistory, queryHistory };

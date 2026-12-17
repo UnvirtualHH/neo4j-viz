@@ -1,3 +1,5 @@
+import type { GraphData } from "../graph/model";
+
 export type Data = {
   [key: string]: any;
 };
@@ -24,14 +26,8 @@ export type Neo4jRelationship = {
   elementId: string;
 };
 
-export type GraphRow = {
-  sourceNode?: Neo4jNode;
-  relation?: Neo4jRelationship;
-  targetNode?: Neo4jNode;
-};
-
 export type CypherQueryResult = {
-  data: GraphRow[];
+  graph: GraphData;
   nodeCount: number;
   relationshipCount: number;
   executionTimeMs: number;

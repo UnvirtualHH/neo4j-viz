@@ -1,31 +1,35 @@
 import {
-  onMount,
-  onCleanup,
-  createSignal,
+  type Component,
   createEffect,
-  Component,
+  createMemo,
+  createSignal,
+  onSettled,
+  Show,
 } from "solid-js";
-import { useCypherAutocomplete } from "../../utils/editor/autocomplete";
-import { highlightCypher } from "../../utils/editor/highlight";
-import "./CypherEditor.css";
+import { useAppContext } from "../../AppContext";
 import { getFullSchema, runCypherQuery } from "../../service/cypher";
-import { isConnected } from "../../store/connection";
-import { Circle, Star, Timer, Workflow } from "lucide-solid";
-import FloatingDialog from "../dialog/FloatingDialog";
-import { autoDockPosition } from "../dialog/autoDockPosition";
-import { DbSchema } from "../../types/schema";
-import { editorQuery } from "../../store/query";
-import { CypherQueryResult } from "../../types/graphdata";
-
-import ErrorBanner from "./ErrorBanner";
-import AutocompleteBox from "./AutocompleteBox";
-import { useSetting } from "../../store/settings";
+import { currentDatabase, isConnected } from "../../store/connection";
 import {
   addQueryToFavorites,
   isFavorite,
   removeQueryFromFavorites,
 } from "../../store/favorites";
-import { useAppContext } from "../../AppContext";
+import { editorQuery } from "../../store/query";
+import { useSetting } from "../../store/settings";
+import type { CypherQueryResult } from "../../types/graphdata";
+import type { DbSchema } from "../../types/schema";
+import { useCypherAutocomplete } from "../../utils/editor/autocomplete";
+import {
+  cypherSupportReady,
+  loadCypherSupport,
+} from "../../utils/editor/cypherSupport";
+import { highlightCypher } from "../../utils/editor/highlight";
+import { autoDockPosition } from "../dialog/autoDockPosition";
+import FloatingDialog from "../dialog/FloatingDialog";
+import { Circle, Star, Timer, Workflow } from "../icons";
+import AutocompleteBox from "./AutocompleteBox";
+import ErrorBanner from "./ErrorBanner";
+import "./CypherEditor.css";
 
 const CypherEditor: Component<{
   onQueryResult: (result: CypherQueryResult) => void;
@@ -35,33 +39,48 @@ const CypherEditor: Component<{
   let inputRef!: HTMLTextAreaElement;
   let highlightRef!: HTMLDivElement;
   let lineNumberRef!: HTMLDivElement;
-  let autocompleteRef!: HTMLDivElement;
-  const [currentQuery, setCurrentQuery] = createSignal("");
+  let autocompleteRef: HTMLDivElement | undefined;
+
+  const [query, setQuery] = createSignal("");
   const [error, setError] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [schema, setSchema] = createSignal<DbSchema | null>(null);
-  const [queryTime, setQueryTime] = createSignal<number | null>(null);
-  const [nodeCount, setNodeCount] = createSignal<number | null>(null);
-  const [relCount, setRelCount] = createSignal<number | null>(null);
-  const [autocomplete, setAutocomplete] = createSignal<ReturnType<
-    typeof useCypherAutocomplete
-  > | null>(null);
+  const [stats, setStats] = createSignal<{
+    time: number;
+    nodes: number;
+    rels: number;
+  } | null>(null);
 
-  const [isCurrentFavorite, setIsCurrentFavorite] = createSignal(false);
-
+  const autocomplete = useCypherAutocomplete(schema);
   const autocompleteSetting = useSetting("enableAutocomplete");
+  const isCurrentFavorite = createMemo(() => isFavorite(query()));
 
   let suppressAutocomplete = false;
+  // Plain copy of the text: minimizing or hiding the dialog recreates the
+  // textarea, and the new one is filled from here.
+  let currentText = "";
 
-  createEffect(() => {
-    if (schema()) {
-      setAutocomplete(useCypherAutocomplete(schema()!));
+  // Load the schema for autocompletion on connect and when the database changes.
+  createEffect(
+    () => ({ connected: isConnected(), database: currentDatabase() }),
+    ({ connected }) => {
+      if (!connected) {
+        setSchema(null);
+        return;
+      }
+      getFullSchema()
+        .then(setSchema)
+        .catch((err) => {
+          console.error("Fehler beim Laden des Schemas:", err);
+          setError(t("errors.connectionFailed"));
+        });
     }
-  });
+  );
 
-  createEffect(() => {
-    const q = currentQuery().trim();
-    setIsCurrentFavorite(isFavorite(q));
+  // Start fetching the parser right away; repaint once it has arrived.
+  void loadCypherSupport();
+  createEffect(cypherSupportReady, (isReady) => {
+    if (isReady && inputRef) syncHighlight();
   });
 
   const syncHighlight = () => {
@@ -72,14 +91,14 @@ const CypherEditor: Component<{
 
     if (!autocompleteSetting.get() || suppressAutocomplete) {
       suppressAutocomplete = false;
-      autocomplete()?.clearSuggestions();
+      autocomplete.clearSuggestions();
       return;
     }
 
     if (code.length > 3) {
-      autocomplete()?.updateSuggestions(code, cursor);
+      autocomplete.updateSuggestions(code, cursor);
     } else {
-      autocomplete()?.clearSuggestions();
+      autocomplete.clearSuggestions();
     }
   };
 
@@ -97,125 +116,122 @@ const CypherEditor: Component<{
     lineNumberRef.scrollTop = inputRef.scrollTop;
   };
 
-  const getCurrentWordInfo = () => {
-    const cursor = inputRef.selectionStart;
-    const before = inputRef.value.slice(0, cursor);
-    const match = before.match(/[\w]+$/);
-    if (!match) return { start: cursor, word: "" };
-    return { start: cursor - match[0].length, word: match[0] };
+  /** Puts text into the textarea and the query signal at once. */
+  const setEditorText = (text: string, cursor = text.length) => {
+    currentText = text;
+    inputRef.value = text;
+    inputRef.selectionStart = inputRef.selectionEnd = cursor;
+    setQuery(text);
+    syncHighlight();
+  };
+
+  /**
+   * Replaces a range the way typing would, so Ctrl+Z can undo it. Setting
+   * `textarea.value` directly would wipe the browser's undo history.
+   */
+  const replaceRange = (start: number, end: number, text: string) => {
+    inputRef.focus();
+    inputRef.setSelectionRange(start, end);
+    // Deprecated, but still the only way to keep the native undo stack.
+    const done = document.execCommand("insertText", false, text);
+    if (!done) {
+      inputRef.setRangeText(text, start, end, "end");
+      inputRef.dispatchEvent(new Event("input", { bubbles: true }));
+    }
   };
 
   const insertAutocomplete = (text: string) => {
     const cursor = inputRef.selectionStart;
-    const { start } = getCurrentWordInfo();
-    const before = inputRef.value.slice(0, start);
-    const after = inputRef.value.slice(cursor);
-
-    inputRef.value = before + text + after;
-    inputRef.selectionStart = inputRef.selectionEnd = start + text.length;
-    autocomplete()?.clearSuggestions();
-    syncHighlight();
+    const before = inputRef.value.slice(0, cursor);
+    const wordStart = cursor - (before.match(/\w+$/)?.[0].length ?? 0);
+    autocomplete.clearSuggestions();
+    suppressAutocomplete = true;
+    replaceRange(wordStart, cursor, text);
   };
 
-  const insertQuickQuery = (query: string) => {
+  // Reads of `query()` right after `setQuery()` still see the old value in
+  // Solid 2, so the text to run is passed in explicitly.
+  const executeQuery = async (text = query()) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const result = await runCypherQuery(trimmed);
+      setStats({
+        time: result.executionTimeMs,
+        nodes: result.nodeCount,
+        rels: result.relationshipCount,
+      });
+      props.onQueryResult(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("errors.unkonwnError"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const runText = (text: string) => {
     suppressAutocomplete = true;
-    inputRef.value = query;
-    setCurrentQuery(query);
-    syncHighlight();
-    executeQuery();
+    setEditorText(text);
+    executeQuery(text);
+  };
+
+  const toggleFavorite = () => {
+    const trimmed = query().trim();
+    if (!trimmed) return;
+    if (isFavorite(trimmed)) removeQueryFromFavorites(trimmed);
+    else addQueryToFavorites(trimmed);
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
-      executeQuery();
+      executeQuery(inputRef.value);
       return;
     }
 
-    const auto = autocomplete();
-    if (!auto) return;
-
-    const list = auto.suggestions();
+    const list = autocomplete.suggestions();
     if (!list.length) return;
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      auto.setSelectedIndex((i) => (i + 1) % list.length);
+      autocomplete.setSelectedIndex((i) => (i + 1) % list.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      auto.setSelectedIndex((i) => (i - 1 + list.length) % list.length);
+      autocomplete.setSelectedIndex((i) => (i - 1 + list.length) % list.length);
     } else if (e.key === "Enter") {
-      const selected = list[auto.selectedIndex()];
+      const selected = list[autocomplete.selectedIndex()];
       if (selected) {
         e.preventDefault();
         insertAutocomplete(selected.label);
       }
     } else if (e.key === "Escape") {
       e.preventDefault();
-      auto.clearSuggestions();
+      autocomplete.clearSuggestions();
     }
   };
 
-  const handleClickOutside = (e: MouseEvent) => {
-    if (!autocompleteRef?.contains(e.target as Node)) {
-      autocomplete()?.clearSuggestions();
+  // Queries picked from history or favorites run right away.
+  createEffect(
+    () => editorQuery(),
+    (picked) => {
+      if (picked && inputRef && inputRef.value !== picked) runText(picked);
     }
-  };
+  );
 
-  const executeQuery = async () => {
-    const query = currentQuery().trim();
-    if (!query) return;
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const result = await runCypherQuery(query);
-      setQueryTime(result.executionTimeMs);
-      setNodeCount(result.nodeCount);
-      setRelCount(result.relationshipCount);
-      props.onQueryResult(result);
-    } catch (err: any) {
-      setError(err.message || "Unbekannter Fehler");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  createEffect(async () => {
-    if (isConnected()) {
-      try {
-        const fullSchema = await getFullSchema();
-        setSchema(fullSchema);
-      } catch (err) {
-        console.error("Fehler beim Laden des Schemas:", err);
-        setError("Verbindung konnte nicht hergestellt werden.");
-      }
-    }
-  });
-
-  onMount(() => {
+  onSettled(() => {
     syncHighlight();
+    const handleClickOutside = (e: MouseEvent) => {
+      if (!autocompleteRef?.contains(e.target as Node)) {
+        autocomplete.clearSuggestions();
+      }
+    };
     document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
   });
-
-  createEffect(() => {
-    const newQuery = editorQuery();
-
-    if (newQuery && inputRef && inputRef.value !== newQuery) {
-      suppressAutocomplete = true;
-      inputRef.value = newQuery;
-      inputRef.selectionStart = inputRef.selectionEnd = newQuery.length;
-      executeQuery();
-      syncHighlight();
-    }
-  });
-
-  onCleanup(() => {
-    document.removeEventListener("mousedown", handleClickOutside);
-  });
-
-  const suggestions = () => autocomplete()?.suggestions() || [];
 
   return (
     <FloatingDialog
@@ -227,28 +243,17 @@ const CypherEditor: Component<{
       draggable
       resizable
       trayable
-      onClose={() => {}}
     >
       <div class="editor-container relative">
         <button
+          type="button"
           class="absolute top-0 left-10 z-10 text-sm"
           title={
             isCurrentFavorite()
               ? t("cypher_editor.removeFromFavorites")
               : t("cypher_editor.addToFavorits")
           }
-          onClick={() => {
-            const query = currentQuery().trim();
-            if (!query) return;
-
-            if (isFavorite(query)) {
-              removeQueryFromFavorites(query);
-            } else {
-              addQueryToFavorites(query);
-            }
-
-            setIsCurrentFavorite(isFavorite(query));
-          }}
+          onClick={toggleFavorite}
         >
           <Star
             class={`w-5 h-5 transition ${
@@ -261,53 +266,65 @@ const CypherEditor: Component<{
 
         <div class="quick-query-buttons absolute top-2 right-2 flex gap-2 z-10">
           <button
+            type="button"
             class="icon-btn"
             title={t("cypher_editor.showAllNodes")}
-            onClick={() => insertQuickQuery("MATCH (n) RETURN n;")}
+            onClick={() => runText("MATCH (n) RETURN n;")}
           >
-            {" "}
-            <Circle size={14} />{" "}
+            <Circle size={14} />
           </button>
           <button
+            type="button"
             class="icon-btn"
             title={t("cypher_editor.showAllNodesWithRelation")}
             onClick={() =>
-              insertQuickQuery("MATCH (n) OPTIONAL MATCH (n)-[r]-(m) RETURN DISTINCT n, r, m;")
+              runText(
+                "MATCH (n) OPTIONAL MATCH (n)-[r]-(m) RETURN DISTINCT n, r, m;"
+              )
             }
           >
-            {" "}
-            <Workflow size={14} />{" "}
+            <Workflow size={14} />
           </button>
         </div>
 
-        {suggestions().length > 0 && autocomplete() && (
-          <div ref={autocompleteRef}>
+        <Show when={autocomplete.suggestions().length > 0}>
+          <div ref={(el) => (autocompleteRef = el)}>
             <AutocompleteBox
-              suggestions={suggestions()}
-              selectedIndex={autocomplete()!.selectedIndex()}
+              suggestions={autocomplete.suggestions()}
+              selectedIndex={autocomplete.selectedIndex()}
               onSelect={insertAutocomplete}
             />
           </div>
-        )}
+        </Show>
 
         <div class="line-numbers" ref={lineNumberRef}></div>
         <div class="highlight-layer" ref={highlightRef} aria-hidden="true" />
 
         <textarea
           class="editor-input"
-          ref={inputRef}
+          ref={(el) => {
+            inputRef = el;
+            el.value = currentText;
+            highlightRef.innerHTML = highlightCypher(currentText);
+            updateLineNumbers(currentText);
+          }}
           onInput={() => {
+            currentText = inputRef.value;
+            setQuery(currentText);
             syncHighlight();
-            setCurrentQuery(inputRef.value);
           }}
           onKeyDown={handleKeyDown}
           onScroll={syncScroll}
-          spellcheck={false}
+          // Solid 2 drops `false` attributes, so the value must be a string.
+          spellcheck="false"
+          autocapitalize="off"
+          autocomplete="off"
         />
 
         <button
+          type="button"
           class="btn execute-btn floating-btn"
-          onClick={executeQuery}
+          onClick={() => executeQuery(inputRef.value)}
           disabled={loading()}
         >
           {loading()
@@ -315,38 +332,36 @@ const CypherEditor: Component<{
             : t("cypher_editor.execute")}
         </button>
 
-        <div class="editor-status">
-          {queryTime() !== null && (
-            <div title={t("cypher_editor.executionTime")}>
-              <div class="flex items-center gap-1">
-                <Timer size={12} strokeWidth={1.0} />
-                <span>{queryTime()!.toFixed(1)} ms</span>
+        <Show when={stats()}>
+          {(s) => (
+            <div class="editor-status">
+              <div title={t("cypher_editor.executionTime")}>
+                <div class="flex items-center gap-1">
+                  <Timer size={12} strokeWidth={1.0} />
+                  <span>{s().time.toFixed(1)} ms</span>
+                </div>
+              </div>
+              <div title={t("cypher_editor.nodes")}>
+                <div class="flex items-center gap-1">
+                  <Circle size={12} strokeWidth={1.0} />
+                  <span>
+                    {s().nodes} {t("cypher_editor.nodes")}
+                  </span>
+                </div>
+              </div>
+              <div title={t("cypher_editor.relations")}>
+                <div class="flex items-center gap-1">
+                  <Workflow size={12} strokeWidth={1.0} />
+                  <span>
+                    {s().rels} {t("cypher_editor.relations")}
+                  </span>
+                </div>
               </div>
             </div>
           )}
-          {nodeCount() !== null && (
-            <div title={t("cypher_editor.nodes")}>
-              <div class="flex items-center gap-1">
-                <Circle size={12} strokeWidth={1.0} />
-                <span>
-                  {nodeCount()} {t("cypher_editor.nodes")}
-                </span>
-              </div>
-            </div>
-          )}
-          {relCount() !== null && (
-            <div title={t("cypher_editor.relations")}>
-              <div class="flex items-center gap-1">
-                <Workflow size={12} strokeWidth={1.0} />
-                <span>
-                  {relCount()} {t("cypher_editor.relations")}
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
+        </Show>
       </div>
-      {error() && <ErrorBanner message={error()!} />}
+      <Show when={error()}>{(msg) => <ErrorBanner message={msg()} />}</Show>
     </FloatingDialog>
   );
 };

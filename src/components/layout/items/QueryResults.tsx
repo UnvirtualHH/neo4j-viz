@@ -1,4 +1,5 @@
 import { type Component, For, Show } from "solid-js";
+import { useAppContext } from "../../../AppContext";
 import { autoDockPosition } from "../../dialog/autoDockPosition";
 import FloatingDialog from "../../dialog/FloatingDialog";
 
@@ -10,9 +11,11 @@ type QueryResultDialogProps = {
 };
 
 const QueryResultDialog: Component<QueryResultDialogProps> = (props) => {
+  const { t } = useAppContext();
+
   return (
     <FloatingDialog
-      title="Query-Result"
+      title={t("results.title")}
       initialPosition={autoDockPosition("bottom-right", { width: 600 })}
       initialSize={{ width: 600, height: 300 }}
       draggable
@@ -25,7 +28,9 @@ const QueryResultDialog: Component<QueryResultDialogProps> = (props) => {
       <div class="text-sm text-gray-800 px-2 py-1 overflow-auto h-full">
         <Show
           when={props.data.length > 0}
-          fallback={<p class="italic text-gray-500 py-4">Keine Ergebnisse</p>}
+          fallback={
+            <p class="italic text-gray-500 py-4">{t("results.empty")}</p>
+          }
         >
           <table class="w-full table-auto border-collapse">
             <thead>
@@ -52,7 +57,7 @@ const QueryResultDialog: Component<QueryResultDialogProps> = (props) => {
             </tbody>
           </table>
           <div class="text-xs text-gray-500 mt-2">
-            {props.data.length} Zeile(n){" "}
+            {t("results.rows", { count: props.data.length })}{" "}
             <Show when={props.executionTimeMs}>
               &middot; {props.executionTimeMs} ms
             </Show>

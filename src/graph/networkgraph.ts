@@ -1,155 +1,678 @@
-import { Container } from "pixi.js";
-import { Data } from "../types/graphdata";
-import Edge, { EdgeId, EdgeProperties } from "./edge";
-import Node, { NodeId, NodeProperties } from "./node";
-import { LayoutStrategy } from "./layout/layoutstrategy";
-import { ForceGraphLayout } from "./layout/forcelayout";
+import {
+  forceCollide,
+  forceLink,
+  forceManyBody,
+  forceSimulation,
+  forceX,
+  forceY,
+  type Simulation,
+  type SimulationLinkDatum,
+} from "d3-force";
+import { Container, type FederatedPointerEvent, type PointData } from "pixi.js";
+import Edge from "./edge";
+import { radialLayout, treeLayout } from "./layout/static";
+import {
+  drawableRels,
+  type GraphData,
+  type GraphNode,
+  type GraphRel,
+} from "./model";
+import Node from "./node";
+import {
+  DARK_GRAPH_THEME,
+  type GraphTheme,
+  graphTheme,
+  LIGHT_GRAPH_THEME,
+  renderResolution,
+} from "./style";
 
+export type LayoutType = "force" | "radial" | "tree";
+
+export type NetworkGraphEvents = {
+  onNodeClick?: (node: Node) => void;
+  onNodeDoubleClick?: (node: Node) => void;
+  onEdgeClick?: (edge: Edge) => void;
+  /** The user started dragging a node. */
+  onDragStart?: (node: Node) => void;
+  /** The layout has come to rest (simulation cooled down or animation done). */
+  onLayoutSettled?: () => void;
+};
+
+type Link = SimulationLinkDatum<Node>;
+
+const TWEEN_MS = 650;
+const DOUBLE_CLICK_MS = 260;
+const DRAG_THRESHOLD = 4;
+const PARALLEL_SPACING = 26;
+const SETTLED_ALPHA = 0.08;
+
+const easeInOut = (t: number) =>
+  t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+
+/**
+ * The graph on screen. It is the only place that creates Node and Edge
+ * objects, owns the layout (d3-force or a static layout with a short
+ * animation) and handles dragging and clicking nodes.
+ *
+ * Call `update()` once per frame (Pixi ticker).
+ */
 class NetworkGraph extends Container {
-  private nodes: Node[] = [];
-  private edges: Edge<Data>[] = [];
-  private nodeMap = new Map<NodeId, Node>();
-  private edgeMap = new Map<EdgeId, Edge<Data>>();
+  #nodes = new Map<string, Node>();
+  #edges = new Map<string, Edge>();
+  #edgeLayer = new Container();
+  #nodeLayer = new Container();
+  #events: NetworkGraphEvents;
 
-  private animate = false;
-  private layoutStrategy: LayoutStrategy = new ForceGraphLayout();
+  #layout: LayoutType = "force";
+  #simulation: Simulation<Node, Link>;
+  #simRunning = false;
+  #settledReported = false;
+  #tween: {
+    from: Map<string, PointData>;
+    to: Map<string, PointData>;
+    elapsed: number;
+  } | null = null;
+  #dirty = true;
+  #matches: (Node | Edge)[] = [];
+  /** Clicked item: keeps its neighbourhood in focus. */
+  #selected: Node | Edge | null = null;
+  /** Node under the mouse: takes the focus while hovered. */
+  #hovered: Node | null = null;
+  /** What is drawn at the current zoom level (see #updateDetail). */
+  #detail = {
+    resolution: renderResolution(),
+    captions: true,
+    edgeLabels: true,
+  };
 
-  constructor() {
+  #drag: {
+    node: Node;
+    offset: PointData;
+    start: PointData;
+    moved: boolean;
+  } | null = null;
+  #suppressTap = false;
+  #pendingClick: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(events: NetworkGraphEvents = {}) {
     super();
+    this.#events = events;
+    this.addChild(this.#edgeLayer, this.#nodeLayer);
+    this.eventMode = "static";
+    this.on("globalpointermove", this.#onPointerMove, this);
+
+    this.#simulation = forceSimulation<Node, Link>()
+      .force("link", forceLink<Node, Link>().distance(170).strength(0.5))
+      .force("charge", forceManyBody<Node>().strength(-750).distanceMax(1200))
+      .force(
+        "collide",
+        forceCollide<Node>((n) => n.radius + 22)
+      )
+      .force("x", forceX<Node>(0).strength(0.03))
+      .force("y", forceY<Node>(0).strength(0.03))
+      .alphaDecay(0.035)
+      .stop();
   }
 
-  setLayoutStrategy(strategy: LayoutStrategy) {
-    this.layoutStrategy = strategy;
+  // ---------- data ----------
+
+  /** Replaces everything on screen with `graph`. */
+  setData(graph: GraphData) {
+    this.#clear();
+    const nodes = [...graph.nodes.values()];
+    // Start on a compact sunflower spiral; the layout spreads it out.
+    nodes.forEach((model, i) => {
+      const r = 18 * Math.sqrt(i + 0.5);
+      const a = i * Math.PI * (3 - Math.sqrt(5));
+      this.#addNode(model, { x: r * Math.cos(a), y: r * Math.sin(a) });
+    });
+    for (const rel of drawableRels(graph)) this.#addEdge(rel);
+    this.#afterStructureChange();
+    this.#runLayout(1);
   }
 
-  addNode(properties: NodeProperties) {
-    if (this.nodeMap.has(properties.id)) return;
+  /**
+   * Adds nodes and relationships that are not on screen yet. New nodes appear
+   * around `anchorId` (the node that was expanded). Returns how many were new.
+   */
+  addData(
+    graph: GraphData,
+    anchorId?: string
+  ): { nodes: number; rels: number } {
+    const anchor = anchorId ? this.#nodes.get(anchorId) : undefined;
+    const fresh = [...graph.nodes.values()].filter(
+      (n) => !this.#nodes.has(n.id)
+    );
+    fresh.forEach((model, i) => {
+      const angle = (i / Math.max(fresh.length, 1)) * 2 * Math.PI;
+      const center = anchor?.position ?? { x: 0, y: 0 };
+      this.#addNode(model, {
+        x: center.x + Math.cos(angle) * 90,
+        y: center.y + Math.sin(angle) * 90,
+      });
+    });
 
-    const node = new Node(properties);
-    this.nodes.push(node);
-    this.nodeMap.set(properties.id, node);
-    this.addChild(node);
-  }
-
-  addEdge<T extends Data>(
-    properties: Omit<EdgeProperties<T>, "startNode" | "endNode"> & {
-      startId: NodeId;
-      endId: NodeId;
+    const all: GraphData = {
+      nodes: new Map([...this.#nodes].map(([id, n]) => [id, n.model])),
+      rels: graph.rels,
+    };
+    let rels = 0;
+    for (const rel of drawableRels(all)) {
+      if (this.#edges.has(rel.id)) continue;
+      this.#addEdge(rel);
+      rels++;
     }
-  ) {
-    const { id, startId, endId } = properties;
 
-    if (this.edgeMap.has(id)) {
+    if (fresh.length || rels) {
+      this.#afterStructureChange();
+      this.#runLayout(0.5);
+    }
+    return { nodes: fresh.length, rels };
+  }
+
+  removeNode(id: string) {
+    const node = this.#nodes.get(id);
+    if (!node) return;
+    for (const edge of [...this.#edges.values()]) {
+      if (edge.startNode === node || edge.endNode === node)
+        this.removeEdge(edge.id);
+    }
+    this.#nodes.delete(id);
+    node.destroy({ children: true });
+    this.#afterStructureChange();
+  }
+
+  removeEdge(id: string) {
+    const edge = this.#edges.get(id);
+    if (!edge) return;
+    this.#edges.delete(id);
+    edge.destroy({ children: true });
+    this.#afterStructureChange();
+  }
+
+  /** Switches canvas colors (edges, edge labels) between light and dark. */
+  setTheme(dark: boolean) {
+    const next: GraphTheme = dark ? DARK_GRAPH_THEME : LIGHT_GRAPH_THEME;
+    Object.assign(graphTheme, next);
+    for (const edge of this.#edges.values()) edge.applyTheme();
+    this.#dirty = true;
+  }
+
+  /** Applies changed label styles (color, size, caption) to all nodes. */
+  restyle() {
+    for (const node of this.#nodes.values()) node.restyle();
+    // Sizes may have changed: let the collision force pick up new radii.
+    this.#afterStructureChange();
+    if (this.#layout === "force" && this.#nodes.size) {
+      this.#simulation.alpha(Math.max(this.#simulation.alpha(), 0.3));
+      this.#simRunning = true;
+      this.#settledReported = true;
+    }
+  }
+
+  /** Labels on screen with their node count and the property keys seen. */
+  labelSummary(): { label: string; count: number; keys: string[] }[] {
+    const byLabel = new Map<string, { count: number; keys: Set<string> }>();
+    for (const node of this.#nodes.values()) {
+      const label = node.model.labels[0];
+      if (!label) continue;
+      let entry = byLabel.get(label);
+      if (!entry) {
+        entry = { count: 0, keys: new Set() };
+        byLabel.set(label, entry);
+      }
+      entry.count++;
+      for (const key of Object.keys(node.model.properties)) entry.keys.add(key);
+    }
+    return [...byLabel]
+      .map(([label, e]) => ({
+        label,
+        count: e.count,
+        keys: [...e.keys].sort(),
+      }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  }
+
+  updateNodeModel(model: GraphNode) {
+    this.#nodes.get(model.id)?.setModel(model);
+  }
+
+  updateEdgeModel(model: GraphRel) {
+    this.#edges.get(model.id)?.setModel(model);
+  }
+
+  getNodes(): Node[] {
+    return [...this.#nodes.values()];
+  }
+
+  getEdges(): Edge[] {
+    return [...this.#edges.values()];
+  }
+
+  getNode(id: string) {
+    return this.#nodes.get(id);
+  }
+
+  get size() {
+    return this.#nodes.size;
+  }
+
+  // ---------- layout ----------
+
+  get layout() {
+    return this.#layout;
+  }
+
+  setLayout(layout: LayoutType) {
+    this.#layout = layout;
+    // A new layout starts fresh: pinned positions from dragging are dropped.
+    for (const node of this.#nodes.values()) {
+      node.fx = null;
+      node.fy = null;
+    }
+    this.#runLayout(1);
+  }
+
+  /** Bounding box of all nodes in graph coordinates (including their size). */
+  bounds() {
+    if (this.#nodes.size === 0) return null;
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    for (const n of this.#nodes.values()) {
+      minX = Math.min(minX, n.x - n.radius);
+      minY = Math.min(minY, n.y - n.radius);
+      maxX = Math.max(maxX, n.x + n.radius);
+      maxY = Math.max(maxY, n.y + n.radius);
+    }
+    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  }
+
+  /** Advances the layout by one frame and redraws what moved. */
+  /**
+   * Level of detail by zoom: labels that would be unreadably small are
+   * hidden, and text textures follow the zoom so letters stay crisp.
+   * Only touches the nodes when a threshold is crossed.
+   */
+  #updateDetail() {
+    const zoom = Math.abs(this.worldTransform.a) || 1;
+    const base = renderResolution();
+    const next = {
+      resolution: base * (zoom < 1.4 ? 1 : zoom < 2.8 ? 2 : 4),
+      captions: zoom >= 0.35,
+      edgeLabels: zoom >= 0.65,
+    };
+    const d = this.#detail;
+    if (
+      next.resolution === d.resolution &&
+      next.captions === d.captions &&
+      next.edgeLabels === d.edgeLabels
+    ) {
+      return;
+    }
+    for (const node of this.#nodes.values()) {
+      if (next.resolution !== d.resolution) {
+        node.setTextResolution(next.resolution);
+      }
+      node.setCaptionVisible(next.captions);
+    }
+    for (const edge of this.#edges.values()) {
+      if (next.resolution !== d.resolution) {
+        edge.setTextResolution(next.resolution);
+      }
+      edge.labelsEnabled = next.edgeLabels;
+    }
+    this.#detail = next;
+    this.#dirty = true;
+  }
+
+  update(deltaMS: number) {
+    this.#updateDetail();
+    if (this.#tween) {
+      this.#tween.elapsed += deltaMS;
+      const t = Math.min(this.#tween.elapsed / TWEEN_MS, 1);
+      const k = easeInOut(t);
+      for (const [id, to] of this.#tween.to) {
+        const node = this.#nodes.get(id);
+        const from = this.#tween.from.get(id);
+        if (!node || !from || node === this.#drag?.node) continue;
+        node.position.set(
+          from.x + (to.x - from.x) * k,
+          from.y + (to.y - from.y) * k
+        );
+      }
+      this.#dirty = true;
+      if (t >= 1) {
+        this.#tween = null;
+        this.#events.onLayoutSettled?.();
+      }
+    } else if (this.#simRunning) {
+      const n = this.#nodes.size;
+      this.#simulation.tick(n < 200 ? 3 : n < 800 ? 2 : 1);
+      this.#dirty = true;
+      const alpha = this.#simulation.alpha();
+      // Report "settled" once the picture has mostly converged, so the view
+      // can be fitted while the last small movements still run.
+      if (!this.#settledReported && alpha < SETTLED_ALPHA) {
+        this.#settledReported = true;
+        this.#events.onLayoutSettled?.();
+      }
+      if (alpha < this.#simulation.alphaMin() && !this.#drag) {
+        this.#simRunning = false;
+      }
+    }
+
+    if (this.#dirty) {
+      this.#orientLoops();
+      for (const edge of this.#edges.values()) edge.draw();
+      this.#dirty = false;
+    }
+  }
+
+  #runLayout(alpha: number) {
+    this.#tween = null;
+    this.#simRunning = false;
+    if (this.#nodes.size === 0) return;
+
+    if (this.#layout === "force") {
+      this.#simulation.alpha(alpha).alphaTarget(0);
+      this.#simRunning = true;
+      this.#settledReported = false;
       return;
     }
 
-    const startNode = this.getNodeById(startId);
-    const endNode = this.getNodeById(endId);
-
-    if (!startNode || !endNode) {
-      throw new Error("Invalid node IDs for edge");
-    }
-
-    const edge = new Edge<T>({
-      ...properties,
-      startNode,
-      endNode,
-    });
-
-    this.edges.push(edge as unknown as Edge<Data>);
-    this.edgeMap.set(id, edge as unknown as Edge<Data>);
-    this.addChild(edge);
-  }
-
-  getNodeById(id: NodeId): Node | undefined {
-    return this.nodeMap.get(id);
-  }
-
-  getNodes() {
-    return this.nodes;
-  }
-
-  getEdges() {
-    return this.edges;
-  }
-
-  updateEdges() {
-    this.edges.forEach((edge) => edge.drawEdge());
-  }
-
-  updateEdgePositions(id: NodeId) {
-    const edges = this.edges.filter(
-      (edge) => edge.startNode.id === id || edge.endNode.id === id
+    const ids = [...this.#nodes.keys()];
+    const links = this.getEdges().map((e) => ({
+      startId: e.startNode.id,
+      endId: e.endNode.id,
+    }));
+    const to =
+      this.#layout === "radial"
+        ? radialLayout(ids, links)
+        : treeLayout(ids, links);
+    const from = new Map(
+      this.getNodes().map((n) => [n.id, { x: n.x, y: n.y }] as const)
     );
-    edges.forEach((edge) => edge.updatePosition());
+    this.#tween = { from, to, elapsed: 0 };
   }
 
-  clearHighlights() {
-    this.nodes.forEach((n) => n.setHighlight(false));
-    this.edges.forEach((e) => e.setHighlight(false));
+  #afterStructureChange() {
+    const nodes = this.getNodes();
+    this.#simulation.nodes(nodes);
+    const links: Link[] = this.getEdges()
+      .filter((e) => e.startNode !== e.endNode)
+      .map((e) => ({ source: e.startNode, target: e.endNode }));
+    this.#simulation
+      .force<ReturnType<typeof forceLink<Node, Link>>>("link")
+      ?.links(links);
+    this.#assignBends();
+    this.#dirty = true;
+    // Removed items must not stay in focus; new ones join the current fade.
+    if (this.#selected?.destroyed) this.#selected = null;
+    if (this.#hovered?.destroyed) this.#hovered = null;
+    this.#applyFocus();
   }
 
-  destroyGraph() {
-    this.nodes.forEach((n) => n.destroy());
-    this.edges.forEach((e) => e.destroy());
-    this.removeChildren();
-    this.nodes = [];
-    this.edges = [];
-    this.nodeMap.clear();
-    this.edgeMap.clear();
-  }
-
-  startSimulation() {
-    if (this.animate) return;
-    this.animate = true;
-
-    const radius = 400;
-    const step = (2 * Math.PI) / this.nodes.length;
-    this.nodes.forEach((node, i) => {
-      node.position.x = radius * Math.cos(i * step);
-      node.position.y = radius * Math.sin(i * step);
-      node.vx = 0;
-      node.vy = 0;
-    });
-
-    let frameCount = 0;
-    const maxFrames = 500;
-    const velocityThreshold = 0.1;
-    const damping = 0.85;
-
-    const loop = () => {
-      if (!this.animate) return;
-
-      frameCount++;
-
-      this.layoutStrategy?.apply(this.nodes, this.edges);
-
-      this.nodes.forEach((node) => {
-        const velX = (node.vx / node.mass) * damping;
-        const velY = (node.vy / node.mass) * damping;
-
-        node.position.x += velX;
-        node.position.y += velY;
-
-        node.vx *= damping;
-        node.vy *= damping;
-      });
-
-      this.updateEdges();
-
-      const allStable = this.nodes.every((node) => {
-        const speed = Math.sqrt(node.vx ** 2 + node.vy ** 2);
-        return speed < velocityThreshold;
-      });
-
-      if (allStable || frameCount > maxFrames) {
-        this.animate = false;
-      } else {
-        loop();
+  /** Points self loops away from the node's other relationships. */
+  #orientLoops() {
+    for (const edge of this.#edges.values()) {
+      if (edge.startNode !== edge.endNode) continue;
+      const node = edge.startNode;
+      let sx = 0;
+      let sy = 0;
+      for (const other of this.#edges.values()) {
+        if (other === edge) continue;
+        const peer =
+          other.startNode === node
+            ? other.endNode
+            : other.endNode === node
+              ? other.startNode
+              : null;
+        if (!peer || peer === node) continue;
+        const len = Math.hypot(peer.x - node.x, peer.y - node.y) || 1;
+        sx += (peer.x - node.x) / len;
+        sy += (peer.y - node.y) / len;
       }
-    };
+      edge.loopAngle =
+        Math.hypot(sx, sy) < 0.01 ? -Math.PI / 2 : Math.atan2(-sy, -sx);
+    }
+  }
 
-    loop();
+  /** Spreads several relationships between the same two nodes apart. */
+  #assignBends() {
+    const groups = new Map<string, Edge[]>();
+    for (const edge of this.#edges.values()) {
+      const a = edge.startNode.id;
+      const b = edge.endNode.id;
+      const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+      const group = groups.get(key);
+      if (group) group.push(edge);
+      else groups.set(key, [edge]);
+    }
+    for (const group of groups.values()) {
+      group.forEach((edge, i) => {
+        const offset = (i - (group.length - 1) / 2) * PARALLEL_SPACING;
+        // Offsets are meant in the direction "smaller id → bigger id"; an edge
+        // that runs the other way sees its normal flipped.
+        const canonical = edge.startNode.id < edge.endNode.id;
+        edge.bend = canonical ? offset : -offset;
+      });
+    }
+  }
+
+  // ---------- search & selection ----------
+
+  /** Highlights nodes and relationships containing `term`. Returns the count. */
+  highlight(term: string): number {
+    const needle = term.trim().toLowerCase();
+    const matches = (values: unknown[]) =>
+      needle !== "" &&
+      values.some((v) => v != null && String(v).toLowerCase().includes(needle));
+    const nodeHits: Node[] = [];
+    const edgeHits: Edge[] = [];
+    for (const node of this.#nodes.values()) {
+      const hit = matches([
+        node.label,
+        ...node.model.labels,
+        ...Object.values(node.model.properties),
+      ]);
+      node.setHighlight(hit);
+      if (hit) nodeHits.push(node);
+    }
+    for (const edge of this.#edges.values()) {
+      const hit = matches([
+        edge.model.type,
+        ...Object.values(edge.model.properties),
+      ]);
+      edge.setHighlight(hit);
+      if (hit) edgeHits.push(edge);
+    }
+    // Order for jumping through matches: nodes whose caption matches first
+    // (that is usually who you are looking for), then other nodes, then
+    // relationships. Within each group from left to right, top to bottom.
+    const byPosition = (a: Node, b: Node) => a.y - b.y || a.x - b.x;
+    const captionHit = (n: Node) => n.label.toLowerCase().includes(needle);
+    this.#matches = [
+      ...nodeHits.filter(captionHit).sort(byPosition),
+      ...nodeHits.filter((n) => !captionHit(n)).sort(byPosition),
+      ...edgeHits,
+    ];
+    const count = this.#matches.length;
+    return count;
+  }
+
+  /** Where the n-th search match is right now (it may still be moving). */
+  matchAt(index: number): { id: string; x: number; y: number } | null {
+    const item = this.#matches[index];
+    if (!item || item.destroyed) return null;
+    if (item instanceof Node) return { id: item.id, x: item.x, y: item.y };
+    const a = item.startNode.position;
+    const b = item.endNode.position;
+    return { id: item.id, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+
+  /** Marks the clicked item and fades everything not connected to it. */
+  select(id: string | null) {
+    for (const node of this.#nodes.values()) node.setSelected(node.id === id);
+    for (const edge of this.#edges.values()) edge.setSelected(edge.id === id);
+    this.#selected =
+      id === null ? null : (this.#nodes.get(id) ?? this.#edges.get(id) ?? null);
+    this.#applyFocus();
+  }
+
+  // ---------- creation & interaction ----------
+
+  #addNode(model: GraphNode, at: PointData) {
+    const node = new Node(model);
+    node.position.set(at.x, at.y);
+    node.on("pointerdown", (e) => this.#onNodeDown(node, e));
+    node.on("pointerup", () => this.#endDrag());
+    node.on("pointerupoutside", () => this.#endDrag());
+    node.on("pointertap", () => this.#onNodeTap(node));
+    node.on("pointerover", () => this.#focus(node));
+    node.on("pointerout", () => this.#focus(null));
+    node.setTextResolution(this.#detail.resolution);
+    node.setCaptionVisible(this.#detail.captions);
+    this.#nodes.set(model.id, node);
+    this.#nodeLayer.addChild(node);
+  }
+
+  #addEdge(rel: GraphRel) {
+    const start = this.#nodes.get(rel.startId);
+    const end = this.#nodes.get(rel.endId);
+    if (!start || !end) return;
+    const edge = new Edge(rel, start, end);
+    edge.setTextResolution(this.#detail.resolution);
+    edge.labelsEnabled = this.#detail.edgeLabels;
+    edge.on("pointerdown", (e) => e.stopPropagation());
+    edge.on("pointertap", () => this.#events.onEdgeClick?.(edge));
+    this.#edges.set(rel.id, edge);
+    this.#edgeLayer.addChild(edge);
+  }
+
+  /**
+   * Hovering a node brings it and its neighbours forward and fades the
+   * rest, so its connections are easy to follow. Without a hover the
+   * selected item (if any) keeps that focus.
+   */
+  #focus(node: Node | null) {
+    if (this.#drag) return;
+    this.#hovered = node;
+    this.#applyFocus();
+  }
+
+  #applyFocus() {
+    const item = this.#hovered ?? this.#selected;
+    if (!item) {
+      for (const n of this.#nodes.values()) n.alpha = 1;
+      for (const e of this.#edges.values()) e.alpha = 1;
+      return;
+    }
+    const near = new Set<Node>();
+    if (item instanceof Node) near.add(item);
+    else near.add(item.startNode).add(item.endNode);
+    for (const e of this.#edges.values()) {
+      const lit =
+        item instanceof Node
+          ? e.startNode === item || e.endNode === item
+          : e === item;
+      if (lit && item instanceof Node) {
+        near.add(e.startNode);
+        near.add(e.endNode);
+      }
+      e.alpha = lit ? 1 : 0.12;
+    }
+    for (const n of this.#nodes.values()) n.alpha = near.has(n) ? 1 : 0.25;
+  }
+
+  #onNodeDown(node: Node, e: FederatedPointerEvent) {
+    // Keep the viewport from panning while a node is dragged.
+    e.stopPropagation();
+    const local = this.toLocal(e.global);
+    this.#drag = {
+      node,
+      offset: { x: local.x - node.x, y: local.y - node.y },
+      start: { x: e.global.x, y: e.global.y },
+      moved: false,
+    };
+    this.#suppressTap = false;
+  }
+
+  #onPointerMove(e: FederatedPointerEvent) {
+    const drag = this.#drag;
+    if (!drag) return;
+    if (!drag.moved) {
+      const dist = Math.hypot(
+        e.global.x - drag.start.x,
+        e.global.y - drag.start.y
+      );
+      if (dist < DRAG_THRESHOLD) return;
+      drag.moved = true;
+      this.#events.onDragStart?.(drag.node);
+      drag.node.cursor = "grabbing";
+      drag.node.alpha = 0.85;
+      if (this.#layout === "force") {
+        this.#simulation.alphaTarget(0.25);
+        if (this.#simulation.alpha() < 0.25) this.#simulation.alpha(0.25);
+        this.#simRunning = true;
+      }
+    }
+    const local = this.toLocal(e.global);
+    const x = local.x - drag.offset.x;
+    const y = local.y - drag.offset.y;
+    drag.node.position.set(x, y);
+    // Pinned where it was dropped, like in Neo4j Browser.
+    drag.node.fx = x;
+    drag.node.fy = y;
+    this.#dirty = true;
+  }
+
+  #endDrag() {
+    const drag = this.#drag;
+    if (!drag) return;
+    this.#drag = null;
+    if (drag.moved) {
+      this.#suppressTap = true;
+      drag.node.cursor = "pointer";
+      drag.node.alpha = 1;
+      this.#simulation.alphaTarget(0);
+    }
+  }
+
+  #onNodeTap(node: Node) {
+    if (this.#suppressTap) {
+      this.#suppressTap = false;
+      return;
+    }
+    if (this.#pendingClick) {
+      clearTimeout(this.#pendingClick);
+      this.#pendingClick = null;
+      this.#events.onNodeDoubleClick?.(node);
+      return;
+    }
+    this.#pendingClick = setTimeout(() => {
+      this.#pendingClick = null;
+      if (!node.destroyed) this.#events.onNodeClick?.(node);
+    }, DOUBLE_CLICK_MS);
+  }
+
+  #clear() {
+    this.#tween = null;
+    this.#simRunning = false;
+    this.#drag = null;
+    for (const edge of this.#edges.values()) edge.destroy({ children: true });
+    for (const node of this.#nodes.values()) node.destroy({ children: true });
+    this.#edges.clear();
+    this.#nodes.clear();
+    this.#afterStructureChange();
+  }
+
+  override destroy(options?: Parameters<Container["destroy"]>[0]) {
+    if (this.#pendingClick) clearTimeout(this.#pendingClick);
+    this.#simulation.stop();
+    this.#simulation.nodes([]);
+    super.destroy(options);
   }
 }
 

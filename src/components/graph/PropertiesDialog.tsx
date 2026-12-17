@@ -1,16 +1,11 @@
-import { Minus, Plus } from "lucide-solid";
-import {
-  For,
-  Show,
-  createEffect,
-  createSignal,
-  type Component,
-} from "solid-js";
+import { type Component, createSignal, For, Show } from "solid-js";
+import { useAppContext } from "../../AppContext";
 import { deleteByElementId } from "../../service/cypher";
-import { Neo4jId } from "../../types/graphdata";
+import type { Neo4jId } from "../../types/graphdata";
+import { autoDockPosition } from "../dialog/autoDockPosition";
 import ConfirmDialog from "../dialog/ConfirmDialog";
 import FloatingDialog from "../dialog/FloatingDialog";
-import { autoDockPosition } from "../dialog/autoDockPosition";
+import { Minus, Plus } from "../icons";
 import AddPropertyForm from "./AddProperty";
 import EditableProp from "./EditableProp";
 
@@ -22,6 +17,8 @@ type PropertiesDialogProps = {
   elementId?: string;
   identity?: Neo4jId;
   onUpdateAll?: (updates: Record<string, any>, toRemove: string[]) => void;
+  /** Called after the element was deleted in the database. */
+  onDeleted?: () => void;
 };
 
 function unwrapNeo4jInt(val: any): any {
@@ -32,20 +29,15 @@ function unwrapNeo4jInt(val: any): any {
 }
 
 const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
-  const [localData, setLocalData] = createSignal({ ...props.data });
-  const [deletedKeys, setDeletedKeys] = createSignal<Set<string>>(new Set());
+  const { t } = useAppContext();
+  // Writable derived signals: they reset whenever props.data changes.
+  const [localData, setLocalData] = createSignal(() => ({ ...props.data }));
+  const [deletedKeys, setDeletedKeys] = createSignal<Set<string>>(() => {
+    void props.data;
+    return new Set<string>();
+  });
   const [showConfirm, setShowConfirm] = createSignal(false);
   const [showAddProp, setShowAddProp] = createSignal(false);
-  let lastExternalData = props.data;
-
-  createEffect(() => {
-    if (props.data !== lastExternalData) {
-      lastExternalData = props.data;
-      setLocalData({ ...props.data });
-      setDeletedKeys(new Set<string>());
-    }
-  });
-
   const updateProp = (key: string, val: any) => {
     setLocalData((prev) => ({ ...prev, [key]: val }));
   };
@@ -81,7 +73,12 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
 
   return (
     <FloatingDialog
-      title={props.title || (props.type === "node" ? "Node" : "Relation")}
+      title={
+        props.title ||
+        (props.type === "node"
+          ? t("properties_dialog.node")
+          : t("properties_dialog.relationship"))
+      }
       initialPosition={autoDockPosition("top-left", { width: 490 })}
       initialSize={{ width: 490, height: 400 }}
       draggable
@@ -92,12 +89,13 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
     >
       <div class="overflow-y-auto text-sm space-y-2 px-2 pb-2 text-white">
         <div class="flex justify-between items-center mb-1">
-          <h2 class="text-sm font-semibold">Eigenschaften</h2>
+          <h2 class="text-sm font-semibold">{t("properties_dialog.title")}</h2>
           <button
+            type="button"
             title={
               showAddProp()
-                ? "Property-Formular schließen"
-                : "Property hinzufügen"
+                ? t("properties_dialog.close_add_form")
+                : t("properties_dialog.add_property")
             }
             class={`p-1 rounded transition ${
               showAddProp()
@@ -151,7 +149,9 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
           <Show
             when={Object.keys(localData()).length > 0}
             fallback={
-              <p class="italic py-4 text-sm">Keine Properties vorhanden</p>
+              <p class="italic py-4 text-sm">
+                {t("properties_dialog.no_properties")}
+              </p>
             }
           >
             <For each={sortedKeys()}>
@@ -190,25 +190,28 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
 
       <div class="fixed bottom-0 left-0 right-0 p-2 border-t border-t-white flex justify-between items-center">
         <button
+          type="button"
           class="px-3 py-1 text-sm rounded bg-red-100 text-red-700 hover:bg-red-200"
           onClick={() => setShowConfirm(true)}
         >
-          Löschen
+          {t("dialog.delete")}
         </button>
 
         <Show when={hasChanges()}>
           <div class="flex gap-2">
             <button
+              type="button"
               class="px-3 py-1 text-sm rounded bg-gray-100 hover:bg-gray-200"
               onClick={() => {
                 setLocalData({ ...props.data });
                 setDeletedKeys(new Set<string>());
               }}
             >
-              Abbrechen
+              {t("dialog.cancel")}
             </button>
 
             <button
+              type="button"
               class="px-3 py-1 text-sm rounded bg-blue-600 text-white hover:bg-blue-700"
               onClick={() => {
                 const updates = { ...localData() };
@@ -217,7 +220,7 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
                 props.onUpdateAll?.(updates, toRemove);
               }}
             >
-              Speichern
+              {t("dialog.save")}
             </button>
           </div>
         </Show>
@@ -225,16 +228,17 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
 
       <Show when={showConfirm()}>
         <ConfirmDialog
-          message="Willst du dieses Element wirklich löschen?"
+          message={t("properties_dialog.confirm_delete")}
           onCancel={() => setShowConfirm(false)}
           onConfirm={async () => {
             try {
               await deleteByElementId(props.type, props.elementId!);
               setShowConfirm(false);
+              props.onDeleted?.();
               props.onClose();
             } catch (err) {
               console.error("Fehler beim Löschen:", err);
-              alert("Löschen fehlgeschlagen");
+              alert(t("properties_dialog.delete_failed"));
             }
           }}
         />

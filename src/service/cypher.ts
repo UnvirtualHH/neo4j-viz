@@ -1,12 +1,28 @@
-import { driverInstance } from "../store/connection";
-import { addQueryToHistory } from "../store/history";
-import { CypherQueryResult, GraphRow } from "../types/graphdata";
-import { DbSchema } from "../types/schema";
 import neo4j from "neo4j-driver";
+import {
+  collectGraph,
+  countBy,
+  emptyGraph,
+  type GraphData,
+  isNodeLike,
+  isRelLike,
+} from "../graph/model";
+import { openSession } from "../store/connection";
+import { addQueryToHistory } from "../store/history";
+import type { CypherQueryResult } from "../types/graphdata";
+import type { DbSchema } from "../types/schema";
 
 // ========== Utils ==========
 
-function interpolateQuery(query: string, params: Record<string, any>): string {
+type Params = Record<string, unknown>;
+
+/** Minimal shape of a driver record, so the mapping can be tested without a database. */
+export type RecordLike = {
+  keys: readonly PropertyKey[];
+  get(key: PropertyKey): unknown;
+};
+
+export function interpolateQuery(query: string, params: Params): string {
   return query.replace(/\$([a-zA-Z0-9_]+)/g, (_, key) => {
     const value = params[key];
     if (value === undefined) return `$${key}`;
@@ -17,133 +33,86 @@ function interpolateQuery(query: string, params: Record<string, any>): string {
   });
 }
 
-function isNeo4jNode(value: any): boolean {
-  return (
-    value &&
-    typeof value === "object" &&
-    "elementId" in value &&
-    "labels" in value
-  );
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
 
-function isNeo4jRelationship(value: any): boolean {
-  return (
-    value &&
-    typeof value === "object" &&
-    "elementId" in value &&
-    "type" in value
-  );
-}
+export const isNeo4jNode = isNodeLike;
+export const isNeo4jRelationship = isRelLike;
 
-function countLabels(node: any, labelCounter: Map<string, number>) {
-  if (!node?.labels || !Array.isArray(node.labels)) return;
-  for (const label of node.labels) {
-    labelCounter.set(label, (labelCounter.get(label) ?? 0) + 1);
+/** Integers become numbers (or strings if too big), also inside lists and maps. */
+function toTableValue(value: unknown): unknown {
+  if (neo4j.isInt(value)) {
+    return neo4j.integer.inSafeRange(value)
+      ? value.toNumber()
+      : value.toString();
   }
+  if (Array.isArray(value)) return value.map(toTableValue);
+  if (isObject(value) && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, toTableValue(v)])
+    );
+  }
+  return value;
 }
 
-function countRelType(rel: any, relTypeCounter: Map<string, number>) {
-  if (!rel?.type) return;
-  relTypeCounter.set(rel.type, (relTypeCounter.get(rel.type) ?? 0) + 1);
+/** Turns driver records into a graph, table rows and statistics. Pure: no I/O. */
+export function mapRecords(
+  records: readonly RecordLike[]
+): Omit<CypherQueryResult, "executionTimeMs"> {
+  const columns = records[0]?.keys.slice() ?? [];
+
+  const tableRows = records.map((record) => {
+    const row: Record<string, unknown> = {};
+    for (const key of record.keys) {
+      row[String(key)] = toTableValue(record.get(key));
+    }
+    return row;
+  });
+
+  const graph = emptyGraph();
+  for (const record of records) {
+    collectGraph(
+      record.keys.map((key) => record.get(key)),
+      graph
+    );
+  }
+
+  return {
+    graph,
+    columns,
+    tableRows,
+    isGraphLike: graph.nodes.size > 0,
+    nodeCount: graph.nodes.size,
+    relationshipCount: graph.rels.size,
+    labelStats: countBy(graph.nodes.values(), (n) => n.labels),
+    relTypeStats: countBy(graph.rels.values(), (r) => [r.type]),
+  };
 }
 
 // ========== Query ==========
 
+type RunOptions = {
+  /** Store the query in the user's history. Off for internal queries. */
+  recordHistory?: boolean;
+};
+
 export async function runCypherQuery(
   query: string,
-  parameters: Record<string, any> = {}
+  parameters: Params = {},
+  { recordHistory = true }: RunOptions = {}
 ): Promise<CypherQueryResult> {
-  const driver = driverInstance();
-  if (!driver) throw new Error("Keine Verbindung zur Datenbank");
-
-  addQueryToHistory(interpolateQuery(query, parameters));
-
-  const session = driver.session();
+  const session = openSession();
+  if (recordHistory) addQueryToHistory(interpolateQuery(query, parameters));
 
   try {
     const result = await session.run(query, parameters);
-
-    const columns = result.records[0]?.keys ?? [];
-
-    const tableRows = result.records.map((record) => {
-      const row: Record<string, any> = {};
-      for (const key of record.keys) {
-        const value = record.get(key);
-        if (
-          value === null ||
-          typeof value === "string" ||
-          typeof value === "boolean" ||
-          typeof value === "number"
-        ) {
-          row[key as string] = value;
-        } else if (neo4j.isInt(value)) {
-          row[key as string] = value.toNumber();
-        } else {
-          row[key as string] = value;
-        }
-      }
-      return row;
-    });
-
-    const data: GraphRow[] = [];
-    const labelCounter = new Map<string, number>();
-    const relTypeCounter = new Map<string, number>();
-    const nodeSet = new Set<string>();
-    const relSet = new Set<string>();
-
-    for (const record of result.records) {
-      const entry: GraphRow = {
-        sourceNode: undefined,
-        relation: undefined,
-        targetNode: undefined,
-      };
-
-      for (const key of record.keys) {
-        const value = record.get(key);
-
-        if (isNeo4jNode(value) && !entry.sourceNode) {
-          entry.sourceNode = value;
-          countLabels(value, labelCounter);
-          if (value.elementId) nodeSet.add(value.elementId);
-        } else if (isNeo4jRelationship(value)) {
-          entry.relation = value;
-          countRelType(value, relTypeCounter);
-        } else if (isNeo4jNode(value) && !entry.targetNode) {
-          entry.targetNode = value;
-          countLabels(value, labelCounter);
-          if (value.elementId) nodeSet.add(value.elementId);
-        }
-      }
-
-      if (entry.sourceNode || entry.relation || entry.targetNode) {
-        data.push(entry);
-        if (
-          entry.relation?.type &&
-          entry.sourceNode?.elementId &&
-          entry.targetNode?.elementId
-        ) {
-          relSet.add(
-            `${entry.sourceNode.elementId}->${entry.relation.type}->${entry.targetNode.elementId}`
-          );
-        }
-      }
-    }
 
     const executionTimeMs =
       (result.summary.resultAvailableAfter?.toNumber?.() ?? 0) +
       (result.summary.resultConsumedAfter?.toNumber?.() ?? 0);
 
-    return {
-      data,
-      columns,
-      tableRows,
-      isGraphLike: data.length > 0,
-      executionTimeMs,
-      nodeCount: nodeSet.size,
-      relationshipCount: relSet.size,
-      labelStats: Object.fromEntries(labelCounter),
-      relTypeStats: Object.fromEntries(relTypeCounter),
-    };
+    return { ...mapRecords(result.records), executionTimeMs };
   } finally {
     await session.close();
   }
@@ -152,12 +121,9 @@ export async function runCypherQuery(
 // ========== Schema ==========
 
 export async function getFullSchema(): Promise<DbSchema> {
-  const driver = driverInstance();
-  if (!driver) throw new Error("Keine Verbindung zur Datenbank");
-
-  const session = driver.session();
+  const session = openSession();
   try {
-    const result = await session.executeRead(async (tx) => {
+    return await session.executeRead(async (tx) => {
       const [labelsResult, relsResult, propsResult] = await Promise.all([
         tx.run("CALL db.labels()"),
         tx.run("CALL db.relationshipTypes()"),
@@ -169,7 +135,6 @@ export async function getFullSchema(): Promise<DbSchema> {
         propertyKeys: propsResult.records.map((r) => r.get(0)),
       };
     });
-    return result;
   } finally {
     await session.close();
   }
@@ -177,41 +142,76 @@ export async function getFullSchema(): Promise<DbSchema> {
 
 // ========== CRUD ==========
 
-export async function updateNodeProperty(
-  id: string,
-  key: string,
-  value: any
-): Promise<CypherQueryResult> {
-  const query = `MATCH (n) WHERE elementId(n) = $id SET n[$key] = $value`;
-  return runCypherQuery(query, { id, key, value });
+/**
+ * Builds the parameter map for `SET n += $props`. Keys to remove are set to
+ * null, which removes the property. Property names travel as map keys inside
+ * a parameter, never as query text, so user input cannot inject Cypher.
+ *
+ * JavaScript has one number type, so an edited integer would come back as a
+ * float. Where the stored value was an integer and the new one is whole, it
+ * is sent as an integer again.
+ */
+export function buildPropertyPatch(
+  updates: Params,
+  toRemove: readonly string[] = [],
+  original: Params = {}
+): Params {
+  const patch: Params = {};
+  for (const [key, value] of Object.entries(updates)) {
+    patch[key] =
+      neo4j.isInt(original[key]) &&
+      typeof value === "number" &&
+      Number.isInteger(value)
+        ? neo4j.int(value)
+        : value;
+  }
+  for (const key of toRemove) patch[key] = null;
+  return patch;
 }
 
 export async function updateNodeProperties(
   elementId: string,
-  updates: Record<string, any>,
-  toRemove: string[] = []
+  updates: Params,
+  toRemove: string[] = [],
+  original: Params = {}
 ) {
-  const propsToSet: string[] = [];
-  const params: Record<string, any> = { elementId };
+  const props = buildPropertyPatch(updates, toRemove, original);
+  if (Object.keys(props).length === 0) return;
 
-  for (const key in updates) {
-    propsToSet.push(`n.${key} = $${key}`);
-    params[key] = updates[key];
-  }
+  return runCypherQuery(
+    "MATCH (n) WHERE elementId(n) = $elementId SET n += $props",
+    { elementId, props },
+    { recordHistory: false }
+  );
+}
 
-  const setClause = propsToSet.length ? `SET ${propsToSet.join(", ")}` : "";
-  const removeClause = toRemove.length
-    ? `REMOVE ${toRemove.map((k) => `n.${k}`).join(", ")}`
-    : "";
+export async function updateRelationshipProperties(
+  elementId: string,
+  updates: Params,
+  toRemove: string[] = [],
+  original: Params = {}
+) {
+  const props = buildPropertyPatch(updates, toRemove, original);
+  if (Object.keys(props).length === 0) return;
 
-  const query = `
-    MATCH (n)
-    WHERE elementId(n) = $elementId
-    ${setClause}
-    ${removeClause}
-  `.trim();
+  return runCypherQuery(
+    "MATCH ()-[r]->() WHERE elementId(r) = $elementId SET r += $props",
+    { elementId, props },
+    { recordHistory: false }
+  );
+}
 
-  return runCypherQuery(query, params);
+/** Direct neighbours of a node, for "expand" on double click. */
+export async function getNeighbours(
+  elementId: string,
+  limit = 100
+): Promise<GraphData> {
+  const result = await runCypherQuery(
+    "MATCH (n)-[r]-(m) WHERE elementId(n) = $elementId RETURN n, r, m LIMIT $limit",
+    { elementId, limit: neo4j.int(limit) },
+    { recordHistory: false }
+  );
+  return result.graph;
 }
 
 export async function deleteByElementId(
@@ -221,7 +221,7 @@ export async function deleteByElementId(
   if (!type) throw new Error("Element type is undefined");
   const query =
     type === "node"
-      ? `MATCH (n) WHERE elementId(n) = $id DETACH DELETE n`
-      : `MATCH ()-[r]-() WHERE elementId(r) = $id DELETE r`;
-  await runCypherQuery(query, { id: elementId });
+      ? "MATCH (n) WHERE elementId(n) = $id DETACH DELETE n"
+      : "MATCH ()-[r]->() WHERE elementId(r) = $id DELETE r";
+  await runCypherQuery(query, { id: elementId }, { recordHistory: false });
 }

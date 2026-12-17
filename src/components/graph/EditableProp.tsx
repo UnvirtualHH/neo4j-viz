@@ -1,14 +1,14 @@
-import { ClipboardCopy, Trash } from "lucide-solid";
 import {
-  Component,
+  type Component,
   createEffect,
+  createMemo,
   createSignal,
-  onCleanup,
   Show,
 } from "solid-js";
-import { inferNeo4jType, Neo4jValueType } from "../../types/neo4jvalues";
-import { neo4jTypeIcons } from "../layout/Neo4jTypeIcons";
 import { useAppContext } from "../../AppContext";
+import { inferNeo4jType, type Neo4jValueType } from "../../types/neo4jvalues";
+import { ClipboardCopy, Trash } from "../icons";
+import { neo4jTypeIcons } from "../layout/Neo4jTypeIcons";
 
 type EditablePropProps = {
   keyName: string;
@@ -37,42 +37,51 @@ const EditableProp: Component<EditablePropProps> = (props) => {
   const [temp, setTemp] = createSignal<string>("");
   const inputRef = { current: null as HTMLInputElement | null };
 
-  const value = unwrapNeo4jInt(props.value);
-  const typeName = isDateString(value) ? "date" : typeof value;
+  const value = createMemo(() => unwrapNeo4jInt(props.value));
+  const typeName = createMemo(() =>
+    isDateString(value()) ? "date" : typeof value()
+  );
 
-  createEffect(() => {
-    if (editing() && typeName !== "boolean") {
-      setTemp(value != null ? String(value) : "");
+  const startEditing = () => {
+    if (props.readonly) return;
+    if (typeName() !== "boolean") {
+      setTemp(value() != null ? String(value()) : "");
     }
-  });
+    setEditing(true);
+  };
 
-  createEffect(() => {
-    if (editing() && inputRef.current) {
-      inputRef.current.focus();
-      inputRef.current.select?.();
+  // Focus the input once it is on screen.
+  createEffect(
+    () => editing(),
+    (isEditing) => {
+      if (!isEditing) return;
+      inputRef.current?.focus();
+      inputRef.current?.select?.();
     }
-  });
+  );
 
-  createEffect(() => {
-    if (!editing() || typeName === "boolean") return;
-
-    const handleOutside = (e: MouseEvent) => {
-      if (inputRef.current && !inputRef.current.contains(e.target as Node)) {
-        handleBlur();
-      }
-    };
-
-    document.addEventListener("pointerdown", handleOutside);
-    onCleanup(() => document.removeEventListener("pointerdown", handleOutside));
-  });
+  // Commit when the user clicks anywhere else.
+  createEffect(
+    () => editing() && typeName() !== "boolean",
+    (listening) => {
+      if (!listening) return;
+      const handleOutside = (e: MouseEvent) => {
+        if (inputRef.current && !inputRef.current.contains(e.target as Node)) {
+          handleBlur();
+        }
+      };
+      document.addEventListener("pointerdown", handleOutside);
+      return () => document.removeEventListener("pointerdown", handleOutside);
+    }
+  );
 
   const handleBlur = () => {
     const raw = temp();
     let parsed: any = raw;
 
-    switch (typeName) {
+    switch (typeName()) {
       case "number":
-        parsed = isNaN(Number(raw)) ? value : Number(raw);
+        parsed = Number.isNaN(Number(raw)) ? value() : Number(raw);
         break;
       case "date":
         parsed = raw;
@@ -81,7 +90,7 @@ const EditableProp: Component<EditablePropProps> = (props) => {
         parsed = raw;
     }
 
-    if (parsed !== value) {
+    if (parsed !== value()) {
       props.onChange(parsed);
     }
 
@@ -98,11 +107,12 @@ const EditableProp: Component<EditablePropProps> = (props) => {
     <li class="flex justify-between gap-2 border-b border-gray-200 pb-1 group items-center">
       <div class="flex items-center gap-1 group">
         <span title={neoType()}>
-          {neo4jTypeIcons[neoType()]?.() ?? neo4jTypeIcons["any"]()}
+          {neo4jTypeIcons[neoType()]?.() ?? neo4jTypeIcons.any()}
         </span>
         <span class="font-mono">{props.keyName}</span>
         <Show when={props.onDelete}>
           <button
+            type="button"
             onClick={props.onDelete}
             class="text-red-500 hover:text-red-700 opacity-0 group-hover:opacity-100 transition-opacity"
             title={t("properties_dialog.delete_property")}
@@ -114,12 +124,12 @@ const EditableProp: Component<EditablePropProps> = (props) => {
 
       <div class="flex items-center gap-1">
         <Show
-          when={!props.readonly && typeName === "boolean"}
+          when={!props.readonly && typeName() === "boolean"}
           fallback={
-            typeName === "boolean" ? (
-              <span class="text-right">{String(value)}</span>
+            typeName() === "boolean" ? (
+              <span class="text-right">{String(value())}</span>
             ) : editing() && !props.readonly ? (
-              typeName === "number" ? (
+              typeName() === "number" ? (
                 <input
                   type="number"
                   ref={(el) => (inputRef.current = el)}
@@ -129,7 +139,7 @@ const EditableProp: Component<EditablePropProps> = (props) => {
                   onBlur={handleBlur}
                   onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                 />
-              ) : typeName === "date" ? (
+              ) : typeName() === "date" ? (
                 <input
                   type="date"
                   ref={(el) => (inputRef.current = el)}
@@ -152,14 +162,14 @@ const EditableProp: Component<EditablePropProps> = (props) => {
             ) : (
               <span
                 class="truncate text-right cursor-pointer"
-                onClick={() => !props.readonly && setEditing(true)}
+                onClick={startEditing}
                 title={
                   props.readonly
                     ? t("properties_dialog.read_only")
                     : t("properties_dialog.click_to_edit")
                 }
               >
-                {typeof value === "string" ? `"${value}"` : String(value)}
+                {typeof value() === "string" ? `"${value()}"` : String(value())}
               </span>
             )
           }
@@ -173,6 +183,7 @@ const EditableProp: Component<EditablePropProps> = (props) => {
         </Show>
 
         <button
+          type="button"
           onClick={props.onCopy}
           class="text-gray-400 hover:text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity"
           title={t("properties_dialog.copy_property")}

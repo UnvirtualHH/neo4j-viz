@@ -10,7 +10,9 @@
   width: 400px;
 
   /* Animation für Ein-/Ausblenden und Positionsänderung */
-  transition: opacity 300ms ease, transform 300ms ease;
+  transition:
+    opacity 300ms ease,
+    transform 300ms ease;
 }
 
 /* Tray-Animation */
@@ -31,7 +33,10 @@
   max-height: 0;
   padding: 0;
   overflow: hidden;
-  transition: opacity 200ms ease, max-height 200ms ease, padding 200ms ease;
+  transition:
+    opacity 200ms ease,
+    max-height 200ms ease,
+    padding 200ms ease;
 }
 
 /* Standard Body-Zustand */
@@ -44,8 +49,12 @@
   overflow-y: auto;
   border-radius: 0;
   padding: 1rem;
-  transition: opacity 200ms ease, max-height 200ms ease, padding 200ms ease;
-  box-shadow: rgba(50, 50, 93, 0.25) 0px 30px 60px -12px inset,
+  transition:
+    opacity 200ms ease,
+    max-height 200ms ease,
+    padding 200ms ease;
+  box-shadow:
+    rgba(50, 50, 93, 0.25) 0px 30px 60px -12px inset,
     rgba(0, 0, 0, 0.3) 0px 18px 36px -18px inset;
 }
 
@@ -90,4 +99,9 @@
 .floating-dialog-minimize:hover,
 .floating-dialog-tray:hover {
   background: rgba(0, 0, 0, 0.2);
+}
+
+.dark .floating-dialog {
+  border-color: #3b4556;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
 }

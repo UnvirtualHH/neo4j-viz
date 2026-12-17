@@ -1,20 +1,21 @@
-import { createSignal, Show, type Component } from "solid-js";
-import Graph from "./components/Graph";
-import CypherEditor from "./components/editor/CypherEditor";
-import BottomNav from "./components/layout/BottomNav";
-
-import { onMount } from "solid-js";
-import { restoreNeo4jConnection } from "./store/connection";
-import QueryResultDialog from "./components/layout/items/QueryResults";
+import { type Component, createSignal, onSettled, Show } from "solid-js";
 import AppContextProvider from "./AppContext";
+import CypherEditor from "./components/editor/CypherEditor";
+import Graph from "./components/Graph";
+import BottomNav from "./components/layout/BottomNav";
+import QueryResultDialog from "./components/layout/items/QueryResults";
+import { emptyGraph, type GraphData } from "./graph/model";
+import { restoreNeo4jConnection } from "./store/connection";
 
 const App: Component = () => {
-  const [graphData, setGraphData] = createSignal<any[]>([]);
-  const [queryResultData, setQueryResultData] = createSignal<any[]>([]);
+  const [graphData, setGraphData] = createSignal<GraphData>(emptyGraph());
+  const [queryResultData, setQueryResultData] = createSignal<
+    Record<string, unknown>[]
+  >([]);
   const [queryColumns, setQueryColumns] = createSignal<PropertyKey[]>([]);
   const [showQueryResult, setShowQueryResult] = createSignal(false);
 
-  onMount(() => {
+  onSettled(() => {
     restoreNeo4jConnection();
   });
 
@@ -25,7 +26,7 @@ const App: Component = () => {
         <CypherEditor
           onQueryResult={(result) => {
             if (result.isGraphLike) {
-              setGraphData(result.data);
+              setGraphData(result.graph);
             }
 
             const isTabular =

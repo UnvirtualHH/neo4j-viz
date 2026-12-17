@@ -1,352 +1,387 @@
+import { Application } from "pixi.js";
 import { Viewport } from "pixi-viewport";
 import {
-  Application,
-  Container,
-  FederatedPointerEvent,
-  PointData,
-} from "pixi.js";
-import {
-  Component,
+  type Component,
   createEffect,
   createSignal,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js";
-import { ForceGraphLayout } from "../graph/layout/forcelayout";
-import { TreeLayout } from "../graph/layout/treelayout";
-import NetworkGraph from "../graph/networkgraph";
-import Node from "../graph/node";
-import { updateNodeProperties } from "../service/cypher";
+import { useAppContext } from "../AppContext";
+import type Edge from "../graph/edge";
+import type { GraphData } from "../graph/model";
+import NetworkGraph, { type LayoutType } from "../graph/networkgraph";
+import type Node from "../graph/node";
+import { graphTheme, renderResolution } from "../graph/style";
+import {
+  getNeighbours,
+  updateNodeProperties,
+  updateRelationshipProperties,
+} from "../service/cypher";
 import { useSetting } from "../store/settings";
-import { GraphRow, Neo4jId } from "../types/graphdata";
+import { isDark } from "../store/theme";
 import debounce from "../utils/debounce";
-import LayoutSwitcher, { LayoutType } from "./graph/LayoutSwitcher";
-import createMinimap from "./graph/minimap";
+import ExportControl from "./graph/ExportControl";
+import LayoutSwitcher from "./graph/LayoutSwitcher";
+import Legend, { type LegendEntry } from "./graph/Legend";
+import createMinimap, { type Minimap } from "./graph/minimap";
 import PropertiesDialog from "./graph/PropertiesDialog";
 import ZoomControl from "./graph/ZoomControl";
 import Search from "./search/Search";
-import { RadialLayout } from "../graph/layout/radiallayout";
-import ExportControl from "./graph/ExportControl";
 
-const Graph: Component<{ data: GraphRow[] }> = (props) => {
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 4;
+
+type Inspected = {
+  kind: "node" | "relationship";
+  id: string;
+  title: string;
+  data: Record<string, unknown>;
+};
+
+const Graph: Component<{ data: GraphData }> = (props) => {
+  const { t } = useAppContext();
   const [selectedLayout, setSelectedLayout] = createSignal<LayoutType>("force");
-  const [viewportReady, setViewportReady] = createSignal(false);
+  const [ready, setReady] = createSignal(false);
   const [matchCount, setMatchCount] = createSignal(0);
+  /** Which search match was jumped to last (null: none yet). */
+  const [matchIndex, setMatchIndex] = createSignal<number | null>(null);
   const [zoomLevel, setZoomLevel] = createSignal(1);
-  let canvasRef!: HTMLCanvasElement;
-  const pixiApp = new Application();
-  let viewport: Viewport;
-  let graph: NetworkGraph;
-  let dragTarget: Container | null = null;
-  let dragOffset: PointData = { x: 0, y: 0 };
-
-  let isViewportDragging = false;
-  let lastPointerPosition: { x: number; y: number } | null = null;
-
-  let minimap: ReturnType<typeof createMinimap>;
-
+  const [inspected, setInspected] = createSignal<Inspected | null>(null);
+  const [notice, setNotice] = createSignal<string | null>(null);
+  const [legend, setLegend] = createSignal<LegendEntry[]>([]);
+  const refreshLegend = () => setLegend(graph.labelSummary());
   const zoomSetting = useSetting("requireCtrlForZoom");
 
-  const [inspectedProps, setInspectedProps] = createSignal<{
-    data: Record<string, any>;
-    title: string;
-    type: "node" | "relationship";
-    elementId?: string;
-    identity?: Neo4jId;
-  } | null>(null);
+  let canvasRef!: HTMLCanvasElement;
+  const pixiApp = new Application();
+  let pixiInitialized = false;
+  let viewport: Viewport | undefined;
+  let minimap: Minimap | undefined;
+  let searchTerm = "";
+  // Fit the view once after each new result has been laid out.
+  let fitPending = false;
 
-  const resizeHandler = debounce(() => {
-    pixiApp.renderer.resize(canvasRef.clientWidth, canvasRef.clientHeight);
-  }, 200);
-
-  const initPixi = async () => {
-    await pixiApp.init({
-      canvas: canvasRef,
-      backgroundColor: 0x888888,
-      width: canvasRef.clientWidth,
-      height: canvasRef.clientHeight,
-      antialias: true,
-    });
-
-    viewport = new Viewport({ events: pixiApp.renderer.events });
-    viewport.pinch().clampZoom({
-      minWidth: 100,
-      minHeight: 100,
-      maxWidth: 10000,
-      maxHeight: 10000,
-    });
-
-    canvasRef.addEventListener("wheel", (e) => {
-      const requireCtrl = zoomSetting.get();
-      const ctrlHeld = e.ctrlKey || e.metaKey;
-
-      if (!requireCtrl || (requireCtrl && ctrlHeld)) {
-        e.preventDefault();
-
-        const scaleFactor = 1.1;
-        const zoomIn = e.deltaY < 0;
-
-        const currentZoom = viewport.scale.x;
-        const newScale = zoomIn
-          ? Math.min(currentZoom * scaleFactor, 10)
-          : Math.max(currentZoom / scaleFactor, 0.1);
-
-        setZoomTo(newScale);
-      }
-    });
-
-    pixiApp.stage.hitArea = pixiApp.screen;
-    pixiApp.stage.eventMode = "static";
-    pixiApp.stage.addChild(viewport);
-
-    canvasRef.addEventListener("pointerdown", (e) => {
-      if (dragTarget) return;
-      isViewportDragging = true;
-      lastPointerPosition = { x: e.clientX, y: e.clientY };
-    });
-
-    window.addEventListener("pointermove", (e) => {
-      if (!isViewportDragging || !lastPointerPosition) return;
-      const dx = e.clientX - lastPointerPosition.x;
-      const dy = e.clientY - lastPointerPosition.y;
-      viewport.x += dx;
-      viewport.y += dy;
-      lastPointerPosition = { x: e.clientX, y: e.clientY };
-    });
-
-    window.addEventListener("pointerup", onDragEnd);
-    window.addEventListener("pointercancel", onDragEnd);
-    window.addEventListener("resize", resizeHandler);
-
-    setViewportReady(true);
-  };
-
-  const onDragMove = (event: PointerEvent) => {
-    if (!dragTarget) return;
-    const newPos = viewport.toLocal({ x: event.clientX, y: event.clientY });
-    dragTarget.position.set(newPos.x - dragOffset.x, newPos.y - dragOffset.y);
-    graph.updateEdges();
-  };
-
-  const onDragStart = (event: FederatedPointerEvent) => {
-    const node = event.currentTarget;
-    dragTarget = node;
-    node.alpha = 0.5;
-    node.cursor = "grabbing";
-    const localPos = event.getLocalPosition(node);
-    dragOffset.x = localPos.x;
-    dragOffset.y = localPos.y;
-    viewport.pause = true;
-    window.addEventListener("pointermove", onDragMove);
-  };
-
-  const onDragEnd = () => {
-    if (dragTarget) {
-      dragTarget.alpha = 1;
-      dragTarget.cursor = "pointer";
-      dragTarget = null;
-      window.removeEventListener("pointermove", onDragMove);
-      viewport.pause = false;
-    }
-    isViewportDragging = false;
-    lastPointerPosition = null;
-  };
-
-  const buildGraphFromData = () => {
-    if (!viewport) return;
-
-    graph?.destroy?.();
-    graph = new NetworkGraph();
-
-    if (selectedLayout() === "force") {
-      graph.setLayoutStrategy(new ForceGraphLayout());
-    } else if (selectedLayout() === "radial") {
-      graph.setLayoutStrategy(new RadialLayout());
-    } else if (selectedLayout() === "tree") {
-      graph.setLayoutStrategy(new TreeLayout());
-    }
-
-    const nodeMap = new Map<string, Node>();
-
-    for (const { sourceNode, relation, targetNode } of props.data) {
-      if (!sourceNode?.identity) continue;
-      const sourceId =
-        sourceNode.elementId ?? sourceNode.identity.low.toString();
-
-      if (!nodeMap.has(sourceId)) {
-        const label = sourceNode.labels?.[0] ?? sourceId;
-        const node = new Node({
-          id: sourceId,
-          position: {
-            x: Math.random() * pixiApp.screen.width,
-            y: Math.random() * pixiApp.screen.height,
-          },
-          radius: 20,
-          color: stringToColor(label),
-          label: sourceNode.labels[0] ?? sourceId,
-          labels: sourceNode.labels,
-          properties: sourceNode.properties,
-          onDragStart,
-          onClick: () => {
-            setInspectedProps({
-              data: sourceNode.properties,
-              title: sourceNode.labels?.join(", ") || "Node",
-              type: "node",
-              elementId: sourceNode.elementId,
-              identity: sourceNode.identity,
-            });
-          },
-        });
-        graph.addNode(node);
-        nodeMap.set(sourceId, node);
-      }
-
-      if (targetNode?.identity && relation) {
-        const targetId =
-          targetNode.elementId ?? targetNode.identity.low.toString();
-
-        if (!nodeMap.has(targetId)) {
-          const label = targetNode.labels?.[0] ?? sourceId;
-          const node = new Node({
-            id: targetId,
-            position: {
-              x: Math.random() * pixiApp.screen.width,
-              y: Math.random() * pixiApp.screen.height,
-            },
-            radius: 20,
-            color: stringToColor(label),
-            label: targetNode.labels[0] ?? targetId,
-            labels: targetNode.labels,
-            properties: targetNode.properties,
-            onDragStart,
-            onClick: () => {
-              setInspectedProps({
-                data: targetNode.properties,
-                title: targetNode.labels?.join(", ") || "Node",
-                type: "node",
-                elementId: targetNode.elementId,
-                identity: targetNode.identity,
-              });
-            },
-          });
-          graph.addNode(node);
-          nodeMap.set(targetId, node);
-        }
-
-        const relationId =
-          relation.elementId ?? relation.identity.low.toString();
-
-        graph.addEdge({
-          id: relationId,
-          startId: sourceId,
-          endId: targetId,
-          color: 0xdddddd,
-          thickness: 2,
-          caption: "type",
-          data: relation,
-          onClick: () => {
-            setInspectedProps({
-              data: relation.properties,
-              title: relation.type,
-              type: "relationship",
-              elementId: relation.elementId,
-              identity: relation.identity,
-            });
-          },
-        });
-      }
-    }
-
-    viewport.removeChildren();
-    viewport.addChild(graph);
-    graph.startSimulation();
-    minimap = createMinimap(pixiApp, viewport, graph);
-    viewport.on("moved", minimap.draw);
-    viewport.on("zoomed", minimap.draw);
-    viewport.on("frame-end", minimap.draw);
-    minimap.draw();
-  };
-
-  onMount(initPixi);
-
-  createEffect(() => {
-    if (props.data.length > 0) {
-      buildGraphFromData();
-    }
-  });
-
-  onCleanup(() => {
-    pixiApp.destroy(true, { children: true });
-    window.removeEventListener("resize", resizeHandler);
-    window.removeEventListener("pointerup", onDragEnd);
-    window.removeEventListener("pointercancel", onDragEnd);
-  });
-
-  function stringToColor(str: string): number {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      hash = str.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    const color = (hash & 0x00ffffff).toString(16).toUpperCase();
-    return parseInt("0x" + color.padStart(6, "0"));
+  if (import.meta.env.DEV) {
+    // Handy in the browser console while developing.
+    Object.assign(window, { __graph: () => ({ graph, viewport, pixiApp }) });
   }
 
-  const handleSearch = (term: string) => {
-    if (!graph || !term.trim()) {
-      graph?.clearHighlights?.();
-      setMatchCount(0);
-      return;
-    }
-
-    const lower = term.toLowerCase();
-    let count = 0;
-
-    graph.getNodes().forEach((node) => {
-      const match =
-        node.label?.toLowerCase().includes(lower) ||
-        Object.values(node.data || {}).some((val) =>
-          String(val).toLowerCase().includes(lower)
-        );
-      node.setHighlight(match);
-      if (match) count++;
-    });
-
-    graph.getEdges().forEach((edge) => {
-      const match =
-        edge.caption?.toString().toLowerCase().includes(lower) ||
-        Object.values(edge.data || {}).some((val) =>
-          String(val).toLowerCase().includes(lower)
-        );
-      edge.setHighlight(match);
-      if (match) count++;
-    });
-
-    setMatchCount(count);
+  /** The user moved the view or a node: don't jump around any more. */
+  const cancelAutoFit = () => {
+    fitPending = false;
+    viewport?.plugins.remove("animate");
   };
 
-  function setZoomTo(scale: number) {
-    if (!viewportReady()) return;
-    const screenCenter = {
+  const graph = new NetworkGraph({
+    onDragStart: cancelAutoFit,
+    onNodeClick: (node) => inspectNode(node),
+    onNodeDoubleClick: (node) => expand(node),
+    onEdgeClick: (edge) => inspectEdge(edge),
+    onLayoutSettled: () => {
+      if (fitPending) {
+        fitPending = false;
+        fitView(true);
+      }
+    },
+  });
+
+  const showNotice = debounce(() => setNotice(null), 2500);
+  const flash = (text: string) => {
+    setNotice(text);
+    showNotice();
+  };
+
+  // ---------- view ----------
+
+  function fitView(animate: boolean) {
+    const box = graph.bounds();
+    if (!viewport || !box) return;
+    const margin = 80;
+    const scale = Math.min(
+      MAX_ZOOM,
+      1.5,
+      Math.max(
+        MIN_ZOOM,
+        Math.min(
+          viewport.screenWidth / (box.width + margin * 2),
+          viewport.screenHeight / (box.height + margin * 2)
+        )
+      )
+    );
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    if (animate) {
+      viewport.animate({
+        time: 500,
+        position: center,
+        scale,
+        ease: "easeInOutSine",
+        removeOnInterrupt: true,
+        callbackOnComplete: () => setZoomLevel(viewport?.scale.x ?? 1),
+      });
+    } else {
+      viewport.setZoom(scale, true);
+      viewport.moveCenter(center);
+      setZoomLevel(scale);
+    }
+  }
+
+  /** Zooms around a point on screen (default: the middle). */
+  function setZoomTo(scale: number, screenPoint?: { x: number; y: number }) {
+    if (!viewport) return;
+    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, scale));
+    const point = screenPoint ?? {
       x: viewport.screenWidth / 2,
       y: viewport.screenHeight / 2,
     };
-    const worldCenterBefore = viewport.toWorld(screenCenter.x, screenCenter.y);
-    viewport.scale.set(scale);
-    const worldCenterAfter = viewport.toWorld(screenCenter.x, screenCenter.y);
-    const dx = worldCenterAfter.x - worldCenterBefore.x;
-    const dy = worldCenterAfter.y - worldCenterBefore.y;
-    viewport.x += dx * viewport.scale.x;
-    viewport.y += dy * viewport.scale.y;
-    setZoomLevel(scale);
+    const before = viewport.toWorld(point.x, point.y);
+    viewport.scale.set(clamped);
+    const after = viewport.toWorld(point.x, point.y);
+    viewport.x += (after.x - before.x) * clamped;
+    viewport.y += (after.y - before.y) * clamped;
+    setZoomLevel(clamped);
+    viewport.emit("zoomed", { viewport, type: "wheel" });
   }
+
+  // ---------- interaction ----------
+
+  function inspectNode(node: Node) {
+    graph.select(node.id);
+    setInspected({
+      kind: "node",
+      id: node.id,
+      title: node.model.labels.join(", ") || "Node",
+      data: node.model.properties,
+    });
+  }
+
+  function inspectEdge(edge: Edge) {
+    graph.select(edge.id);
+    setInspected({
+      kind: "relationship",
+      id: edge.id,
+      title: edge.model.type,
+      data: edge.model.properties,
+    });
+  }
+
+  async function expand(node: Node) {
+    try {
+      const neighbours = await getNeighbours(node.id);
+      const added = graph.addData(neighbours, node.id);
+      refreshLegend();
+      if (searchTerm) {
+        setMatchCount(graph.highlight(searchTerm));
+        setMatchIndex(null);
+      }
+      flash(
+        added.nodes || added.rels
+          ? t("graph.expanded", { nodes: added.nodes, rels: added.rels })
+          : t("graph.nothingToExpand")
+      );
+    } catch (err) {
+      console.error(err);
+      flash(t("graph.expandFailed"));
+    }
+  }
+
+  async function saveProperties(
+    item: Inspected,
+    updates: Record<string, unknown>,
+    toRemove: string[]
+  ) {
+    if (item.kind === "node") {
+      await updateNodeProperties(item.id, updates, toRemove, item.data);
+      const node = graph.getNode(item.id);
+      if (node) graph.updateNodeModel({ ...node.model, properties: updates });
+    } else {
+      await updateRelationshipProperties(item.id, updates, toRemove, item.data);
+      const edge = graph.getEdges().find((e) => e.id === item.id);
+      if (edge) graph.updateEdgeModel({ ...edge.model, properties: updates });
+    }
+    setInspected({ ...item, data: updates });
+    refreshLegend();
+    flash(t("graph.saved"));
+  }
+
+  function removeItem(item: Inspected) {
+    if (item.kind === "node") graph.removeNode(item.id);
+    else graph.removeEdge(item.id);
+    refreshLegend();
+    minimap?.draw();
+  }
+
+  // ---------- Pixi lifecycle ----------
+
+  const resize = debounce(() => {
+    if (!pixiInitialized || !viewport) return;
+    // Pixi writes the canvas size into its inline style, so the canvas's own
+    // clientWidth/Height would never grow again: measure the window.
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    pixiApp.renderer.resize(width, height);
+    viewport.resize(width, height);
+    minimap?.draw();
+  }, 150);
+
+  const initPixi = async (signal: AbortSignal) => {
+    await pixiApp.init({
+      canvas: canvasRef,
+      background: graphTheme.background,
+      width: canvasRef.clientWidth,
+      height: canvasRef.clientHeight,
+      antialias: true,
+      autoDensity: true,
+      resolution: renderResolution(),
+    });
+    pixiInitialized = true;
+    if (signal.aborted) return;
+
+    viewport = new Viewport({
+      screenWidth: canvasRef.clientWidth,
+      screenHeight: canvasRef.clientHeight,
+      events: pixiApp.renderer.events,
+      ticker: pixiApp.ticker,
+    });
+    viewport.drag().pinch().decelerate({ friction: 0.92 });
+    viewport.on("drag-start", cancelAutoFit);
+    viewport.on("pinch-start", cancelAutoFit);
+    viewport.moveCenter(0, 0);
+    viewport.addChild(graph);
+    viewport.on("clicked", (e) => {
+      // A click on empty space closes the selection.
+      if (e.event.target === viewport) {
+        graph.select(null);
+        setInspected(null);
+      }
+    });
+    pixiApp.stage.addChild(viewport);
+    pixiApp.ticker.add((ticker) => graph.update(ticker.deltaMS));
+
+    canvasRef.addEventListener(
+      "wheel",
+      (e) => {
+        if (zoomSetting.get() && !(e.ctrlKey || e.metaKey)) return;
+        e.preventDefault();
+        cancelAutoFit();
+        const factor = Math.exp(-e.deltaY * 0.0015);
+        setZoomTo((viewport?.scale.x ?? 1) * factor, {
+          x: e.offsetX,
+          y: e.offsetY,
+        });
+      },
+      { signal, passive: false }
+    );
+    window.addEventListener("resize", resize, { signal });
+
+    minimap = createMinimap(pixiApp, viewport, graph);
+    setReady(true);
+  };
+
+  onSettled(() => {
+    const controller = new AbortController();
+    initPixi(controller.signal);
+    return () => {
+      controller.abort();
+      minimap?.destroy();
+      graph.destroy({ children: true });
+      // The viewport unregisters from the ticker, so it goes before the app.
+      if (viewport) {
+        pixiApp.stage.removeChild(viewport);
+        viewport.destroy();
+      }
+      if (pixiInitialized) pixiApp.destroy(false, { children: true });
+    };
+  });
+
+  // Dark mode: canvas background and edge colors follow the page theme.
+  createEffect(
+    () => ({ isReady: ready(), dark: isDark() }),
+    ({ isReady, dark }) => {
+      graph.setTheme(dark);
+      if (isReady) pixiApp.renderer.background.color = graphTheme.background;
+    }
+  );
+
+  // A new query result replaces the graph; the layout keeps running.
+  createEffect(
+    () => ({ isReady: ready(), data: props.data }),
+    ({ isReady, data }) => {
+      if (!isReady) return;
+      setInspected(null);
+      graph.setData(data);
+      refreshLegend();
+      if (searchTerm) {
+        setMatchCount(graph.highlight(searchTerm));
+        setMatchIndex(null);
+      }
+      viewport?.moveCenter(0, 0);
+      fitPending = data.nodes.size > 0;
+      minimap?.draw();
+    }
+  );
+
+  createEffect(selectedLayout, (layout) => {
+    if (graph.layout === layout) return;
+    graph.setLayout(layout);
+    fitPending = graph.size > 0;
+  });
+
+  const handleSearch = (term: string) => {
+    searchTerm = term;
+    setMatchCount(graph.highlight(term));
+    setMatchIndex(null);
+  };
+
+  /** Enter in the search box: center the next (or previous) match. */
+  const jumpToMatch = (step: 1 | -1) => {
+    const count = matchCount();
+    if (!count || !viewport) return;
+    const current = matchIndex();
+    const index =
+      current === null
+        ? step === 1
+          ? 0
+          : count - 1
+        : (((current + step) % count) + count) % count;
+    const target = graph.matchAt(index);
+    if (!target) return;
+    setMatchIndex(index);
+    cancelAutoFit();
+    graph.select(target.id);
+    viewport.animate({
+      time: 450,
+      position: { x: target.x, y: target.y },
+      scale: Math.max(viewport.scale.x, 1.2),
+      ease: "easeInOutSine",
+      removeOnInterrupt: true,
+      callbackOnComplete: () => {
+        setZoomLevel(viewport?.scale.x ?? 1);
+        minimap?.draw();
+      },
+    });
+  };
 
   return (
     <>
-      <Search onSearch={handleSearch} matchCount={matchCount()} />
-      <canvas class="w-dvw h-dvh bg-slate-200" ref={canvasRef} />
+      <Search
+        onSearch={handleSearch}
+        onNext={() => jumpToMatch(1)}
+        onPrevious={() => jumpToMatch(-1)}
+        matchCount={matchCount()}
+        matchIndex={matchIndex()}
+      />
+      <canvas class="w-dvw h-dvh" ref={canvasRef} />
 
-      <Show when={viewportReady()}>
+      <Show when={notice()}>
+        {(text) => (
+          <div class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-slate-800/90 px-3 py-1.5 text-xs text-white shadow">
+            {text()}
+          </div>
+        )}
+      </Show>
+
+      <Show when={ready()}>
         <div class="absolute bottom-4 right-4 z-20 flex flex-col items-center">
           <ExportControl
             getPixiApp={() => pixiApp}
@@ -354,32 +389,39 @@ const Graph: Component<{ data: GraphRow[] }> = (props) => {
             getMinimap={() => minimap}
           />
           <ZoomControl
-            zoomLevel={zoomLevel}
-            minZoom={0.1}
-            maxZoom={10}
-            onZoomChange={setZoomTo}
+            zoomLevel={zoomLevel()}
+            minZoom={MIN_ZOOM}
+            maxZoom={MAX_ZOOM}
+            onZoomChange={(scale) => setZoomTo(scale)}
+            onFit={() => fitView(true)}
           />
         </div>
       </Show>
+
+      <Legend entries={legend()} onStyleChange={() => graph.restyle()} />
 
       <LayoutSwitcher
         selected={selectedLayout()}
         onSelectLayout={setSelectedLayout}
       />
-      <Show when={inspectedProps()} keyed>
-        {(inspected) => (
+      <Show when={inspected()} keyed>
+        {(item) => (
           <PropertiesDialog
-            data={inspected.data}
-            title={inspected.title}
-            type={inspected.type}
-            elementId={inspected.elementId}
-            identity={inspected.identity}
-            onClose={() => setInspectedProps(null)}
-            onUpdateAll={(updates, toRemove) => {
-              if (inspected.elementId) {
-                updateNodeProperties(inspected.elementId, updates, toRemove);
-              }
+            data={item.data}
+            title={item.title}
+            type={item.kind}
+            elementId={item.id}
+            onClose={() => {
+              graph.select(null);
+              setInspected(null);
             }}
+            onDeleted={() => removeItem(item)}
+            onUpdateAll={(updates, toRemove) =>
+              saveProperties(item, updates, toRemove).catch((err) => {
+                console.error(err);
+                flash(t("graph.saveFailed"));
+              })
+            }
           />
         )}
       </Show>

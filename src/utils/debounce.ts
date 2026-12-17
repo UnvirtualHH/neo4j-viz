@@ -1,12 +1,10 @@
-import { Node } from "neo4j-driver";
-
-export default function debounce<T extends (...args: any[]) => void>(
-  func: T,
+export default function debounce<Args extends unknown[]>(
+  func: (...args: Args) => void,
   wait: number
-): (...args: Parameters<T>) => void {
-  let timeoutId: number | undefined;
+): (...args: Args) => void {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
-  return function (...args: Parameters<T>) {
+  return (...args: Args) => {
     if (timeoutId !== undefined) {
       clearTimeout(timeoutId);
     }
@@ -16,5 +14,3 @@ export default function debounce<T extends (...args: any[]) => void>(
     }, wait);
   };
 }
-
-Node;

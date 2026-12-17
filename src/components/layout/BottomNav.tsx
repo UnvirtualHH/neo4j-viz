@@ -1,3 +1,8 @@
+import { createSignal, For, Show } from "solid-js";
+import { useAppContext } from "../../AppContext";
+import { isConnected } from "../../store/connection";
+import { removeFromTray, trayDialogs } from "../../store/dialog";
+import { setEditorQuery } from "../../store/query";
 import {
   AppWindow,
   Clock,
@@ -6,11 +11,7 @@ import {
   Server,
   SettingsIcon,
   Star,
-} from "lucide-solid";
-import { createSignal, Show } from "solid-js";
-import { isConnected } from "../../store/connection";
-import { removeFromTray, trayDialogs } from "../../store/dialog";
-import { setEditorQuery } from "../../store/query";
+} from "../icons";
 import Databases from "./items/Databases";
 import Favorites from "./items/Favorites";
 import History from "./items/History";
@@ -18,122 +19,113 @@ import SchemaInfo from "./items/Schema";
 import Settings from "./items/Settings";
 
 const BottomNav = () => {
-  const [active, setActive] = createSignal("home");
-  const [showDatabases, setShowDatabases] = createSignal(false);
-  const [showSchema, setShowSchema] = createSignal(false);
-  const [showHistory, setShowHistory] = createSignal(false);
-  const [showSettings, setShowSettings] = createSignal(false);
-  const [showFavorites, setShowFavorites] = createSignal(false);
+  const { t } = useAppContext();
+  type Panel = "favorites" | "connections" | "schema" | "history" | "settings";
+  // Only one panel at a time; the nav button toggles it.
+  const [open, setOpen] = createSignal<Panel | null>(null);
+  const toggle = (panel: Panel) =>
+    setOpen((current) => (current === panel ? null : panel));
+  const close = () => setOpen(null);
 
-  const navItems = [
-    { id: "home", icon: Home, tooltip: "Query" },
-    {
-      id: "favorites",
-      icon: Star,
-      tooltip: "Favoriten",
-      action: () => setShowFavorites(true),
-    },
-    {
-      id: "connections",
-      icon: Database,
-      tooltip: "Verbindungen",
-      action: () => setShowDatabases(true),
-    },
-    {
-      id: "schema",
-      icon: Server,
-      tooltip: "Schema",
-      action: () => setShowSchema(true),
-    },
-    {
-      id: "history",
-      icon: Clock,
-      tooltip: "Verlauf",
-      action: () => setShowHistory(true),
-    },
-    {
-      id: "settings",
-      icon: SettingsIcon,
-      tooltip: "Einstellungen",
-      action: () => setShowSettings(true),
-    },
+  const navItems: {
+    id: "home" | Panel;
+    icon: typeof Home;
+    tooltip: () => string;
+  }[] = [
+    { id: "home", icon: Home, tooltip: () => t("nav.query") },
+    { id: "favorites", icon: Star, tooltip: () => t("nav.favorites") },
+    { id: "connections", icon: Database, tooltip: () => t("nav.connections") },
+    { id: "schema", icon: Server, tooltip: () => t("nav.schema") },
+    { id: "history", icon: Clock, tooltip: () => t("nav.history") },
+    { id: "settings", icon: SettingsIcon, tooltip: () => t("nav.settings") },
   ];
 
   return (
     <>
-      <Show when={showFavorites()}>
+      <Show when={open() === "favorites"}>
         <Favorites
-          onClose={() => setShowFavorites(false)}
+          onClose={close}
           onSelect={(q) => {
             setEditorQuery(q);
-            setShowFavorites(false);
+            close();
           }}
         />
       </Show>
 
-      <Show when={showDatabases()}>
-        <Databases onClose={() => setShowDatabases(false)} />
+      <Show when={open() === "connections"}>
+        <Databases onClose={close} />
       </Show>
 
-      <Show when={showSchema()}>
-        <SchemaInfo onClose={() => setShowSchema(false)} />
+      <Show when={open() === "schema"}>
+        <SchemaInfo onClose={close} />
       </Show>
 
-      <Show when={showHistory()}>
+      <Show when={open() === "history"}>
         <History
           onSelect={(q) => {
             setEditorQuery(q);
-            setShowHistory(false);
+            close();
           }}
-          onClose={() => setShowHistory(false)}
+          onClose={close}
         />
       </Show>
 
-      <Show when={showSettings()}>
-        <Settings onClose={() => setShowSettings(false)} />
+      <Show when={open() === "settings"}>
+        <Settings onClose={close} />
       </Show>
 
       <div class="fixed bottom-2 left-1/2 -translate-x-1/2 z-50 glass rounded-2xl shadow-md px-4 py-1 flex gap-6">
-        {navItems.map(({ id, icon: Icon, tooltip, action }) => (
-          <button
-            onClick={() => {
-              setActive(id);
-              if (action) action();
-            }}
-            class={`relative group p-2 ${
-              active() === id ? "text-blue-600" : "text-white"
-            }`}
-          >
-            <div class="relative">
-              <Icon class="w-5 h-5 text-white" />
-              {id === "connections" && (
-                <div
-                  class={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-white transition-opacity ${
-                    isConnected() ? " bg-green-500" : "bg-red-500"
-                  }`}
-                />
-              )}
-            </div>
+        <For each={navItems}>
+          {({ id, icon: Icon, tooltip }) => (
+            <button
+              type="button"
+              data-popup-toggle=""
+              aria-expanded={
+                id === "home"
+                  ? undefined
+                  : (String(open() === id) as "true" | "false")
+              }
+              onClick={() => (id === "home" ? close() : toggle(id))}
+              class={[
+                "relative group p-2 rounded-lg transition-colors",
+                open() === id ? "bg-blue-500/80" : "hover:bg-white/10",
+              ]}
+            >
+              <div class="relative">
+                <Icon class="w-5 h-5 text-white" />
+                {id === "connections" && (
+                  <div
+                    class={[
+                      "absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-white transition-opacity",
+                      isConnected() ? "bg-green-500" : "bg-red-500",
+                    ]}
+                  />
+                )}
+              </div>
 
-            <span class="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 text-xs bg-black text-white px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition">
-              {tooltip}
-            </span>
-          </button>
-        ))}
+              <span class="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 text-xs bg-black text-white px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition">
+                {tooltip()}
+              </span>
+            </button>
+          )}
+        </For>
         <Show when={trayDialogs.length > 0}>
           <div class="flex gap-2 border-l pl-4 ml-4">
-            {trayDialogs.map((d) => (
-              <button
-                onClick={() => {
-                  d.restore();
-                  removeFromTray(d.id);
-                }}
-                title={d.title}
-                class="p-1 text-white hover:text-blue-600"
-              >
-                <AppWindow class="w-5 h-5" />
-              </button>
-            ))}
+            <For each={trayDialogs}>
+              {(d) => (
+                <button
+                  type="button"
+                  onClick={() => {
+                    d.restore();
+                    removeFromTray(d.id);
+                  }}
+                  title={d.title}
+                  class="p-1 text-white hover:text-blue-600"
+                >
+                  <AppWindow class="w-5 h-5" />
+                </button>
+              )}
+            </For>
           </div>
         </Show>
       </div>

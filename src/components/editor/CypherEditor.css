@@ -177,3 +177,56 @@
   background-color: #a0c4ff;
   cursor: not-allowed;
 }
+
+/* Dark mode */
+.dark .editor-container {
+  border-color: #3b4556;
+  background: #1b212d;
+}
+
+.dark .line-numbers {
+  color: #6b7686;
+  background: #161b26;
+}
+
+.dark .editor-input {
+  caret-color: #e5e9ef;
+}
+
+.dark .highlight-layer {
+  color: #e5e9ef;
+}
+
+.dark .editor-status {
+  color: #8b95a5;
+  background: rgba(27, 33, 45, 0.8);
+}
+
+.dark .keyword {
+  color: #ff7b72;
+}
+
+.dark .label {
+  color: #79c0ff;
+}
+
+.dark .string {
+  color: #a5d6ff;
+}
+
+.dark .comment {
+  color: #8b949e;
+}
+
+.dark .function {
+  color: #d2a8ff;
+}
+
+.dark .autocomplete-box {
+  background: #1b212d;
+  border-color: #3b4556;
+}
+
+.dark .autocomplete-item.selected {
+  background: #2b3442;
+}

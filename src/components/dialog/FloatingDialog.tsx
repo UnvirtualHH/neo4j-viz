@@ -1,14 +1,8 @@
-import { EyeOff, Maximize2, Minimize2, X } from "lucide-solid";
-import {
-  createSignal,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-  type Component,
-} from "solid-js";
-
+import type { JSX } from "@solidjs/web";
+import { type Component, createSignal, onSettled, Show } from "solid-js";
+import { useAppContext } from "../../AppContext";
 import { addToTray } from "../../store/dialog";
+import { EyeOff, Maximize2, Minimize2, X } from "../icons";
 import "./FloatingDialog.css";
 
 type FloatingDialogProps = {
@@ -26,15 +20,16 @@ type FloatingDialogProps = {
 };
 
 const FloatingDialog: Component<FloatingDialogProps> = (props) => {
+  const { t } = useAppContext();
   const [hiddenToTray, setHiddenToTray] = createSignal(false);
   const [animatingOut, setAnimatingOut] = createSignal(false);
   const [minimized, setMinimized] = createSignal(false);
-  const [minimating, setMinimating] = createSignal(false);
+  const [_minimating, setMinimating] = createSignal(false);
   const [position, setPosition] = createSignal(
-    props.initialPosition ?? { x: 100, y: 100 }
+    () => props.initialPosition ?? { x: 100, y: 100 }
   );
   const [size, setSize] = createSignal(
-    props.initialSize ?? { width: 340, height: 300 }
+    () => props.initialSize ?? { width: 340, height: 300 }
   );
   const [dragging, setDragging] = createSignal(false);
   const [resizing, setResizing] = createSignal(false);
@@ -81,14 +76,13 @@ const FloatingDialog: Component<FloatingDialogProps> = (props) => {
     setResizing(false);
   };
 
-  onMount(() => {
+  onSettled(() => {
     document.addEventListener("mousemove", onMouseMove);
     document.addEventListener("mouseup", stopAll);
-  });
-
-  onCleanup(() => {
-    document.removeEventListener("mousemove", onMouseMove);
-    document.removeEventListener("mouseup", stopAll);
+    return () => {
+      document.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mouseup", stopAll);
+    };
   });
 
   const minimizeWithAnimation = () => {
@@ -115,11 +109,13 @@ const FloatingDialog: Component<FloatingDialogProps> = (props) => {
   return (
     <Show when={!hiddenToTray()}>
       <div
-        class={`floating-dialog ${dragging() ? "glass" : "bg-slate-700"} ${
-          props.class ?? ""
-        } 
-        ${animatingOut() ? "fade-slide-out" : "fade-slide-in"} 
-        ${minimized() ? "minimized" : ""}`}
+        class={[
+          "floating-dialog",
+          dragging() ? "glass" : "bg-slate-700",
+          props.class,
+          animatingOut() ? "fade-slide-out" : "fade-slide-in",
+          { minimized: minimized() },
+        ]}
         style={{
           top: `${position().y}px`,
           left: `${position().x}px`,
@@ -134,15 +130,17 @@ const FloatingDialog: Component<FloatingDialogProps> = (props) => {
           <div class="flex gap-1 items-center">
             <Show when={props.trayable}>
               <button
+                type="button"
                 class="floating-dialog-tray"
                 onClick={trayWithAnimation}
-                title="Verstecken"
+                title={t("dialog.hide")}
               >
                 <EyeOff size={14} />
               </button>
             </Show>
             <Show when={props.minimizable}>
               <button
+                type="button"
                 class="floating-dialog-minimize"
                 onClick={minimizeWithAnimation}
               >
@@ -155,9 +153,10 @@ const FloatingDialog: Component<FloatingDialogProps> = (props) => {
             </Show>
             <Show when={props.closable}>
               <button
+                type="button"
                 class="floating-dialog-close"
-                onClick={props.onClose}
-                title="Schließen"
+                onClick={() => props.onClose?.()}
+                title={t("dialog.close")}
               >
                 <X size={14} />
               </button>
@@ -165,17 +164,14 @@ const FloatingDialog: Component<FloatingDialogProps> = (props) => {
           </div>
         </div>
 
-        {!minimized() && (
+        <Show when={!minimized()}>
           <div class="floating-dialog-body">{props.children}</div>
-        )}
-
-        {!minimized() && (
           <div
             class="resize-handle"
             onMouseDown={onMouseDownResize}
-            title="Größe ändern"
+            title={t("dialog.resize")}
           />
-        )}
+        </Show>
       </div>
     </Show>
   );

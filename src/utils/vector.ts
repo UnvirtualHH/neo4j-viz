@@ -1,4 +1,4 @@
-import { PointData } from "pixi.js";
+import type { PointData } from "pixi.js";
 
 export function getUnitVector(
   start: PointData,
