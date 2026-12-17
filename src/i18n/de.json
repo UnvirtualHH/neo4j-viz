@@ -2,11 +2,13 @@
   "title": "neo4j Viz",
   "export": {
     "png": "Als PNG exportieren",
-    "svg": "Als SVG exportieren"
+    "svg": "Als SVG exportieren",
+    "noNodes": "Keine Knoten zum Exportieren."
   },
   "zoom": {
     "in": "Vergrößern",
-    "out": "Verkleinern"
+    "out": "Verkleinern",
+    "fit": "Alles zeigen"
   },
   "cypher_editor": {
     "title": "Cypher Editor",
@@ -21,12 +23,158 @@
     "addToFavorits": "Zu Favoriten hinzufügen"
   },
   "errors": {
-    "unkonwnError": "Unbekannter Fehler"
+    "unkonwnError": "Unbekannter Fehler",
+    "connectionFailed": "Verbindung konnte nicht hergestellt werden."
   },
   "properties_dialog": {
     "copy_property": "Kopieren",
     "read_only": "Nur Lesen",
     "click_to_edit": "Klicken zum Bearbeiten",
-    "delete_property": "Eigenschaft löschen"
+    "delete_property": "Eigenschaft löschen",
+    "title": "Eigenschaften",
+    "add_property": "Eigenschaft hinzufügen",
+    "close_add_form": "Formular schließen",
+    "no_properties": "Keine Eigenschaften vorhanden",
+    "confirm_delete": "Willst du dieses Element wirklich löschen?",
+    "delete_failed": "Löschen fehlgeschlagen",
+    "node": "Knoten",
+    "relationship": "Beziehung"
+  },
+  "graph": {
+    "expanded": "{{ nodes }} Knoten und {{ rels }} Beziehungen hinzugefügt",
+    "nothingToExpand": "Keine weiteren Nachbarn",
+    "expandFailed": "Nachbarn konnten nicht geladen werden",
+    "saved": "Gespeichert",
+    "saveFailed": "Speichern fehlgeschlagen",
+    "hint": "Doppelklick auf einen Knoten lädt seine Nachbarn"
+  },
+  "search": {
+    "placeholder": "Graph durchsuchen...",
+    "matches": "{{ count }} Treffer",
+    "clear": "Suche löschen",
+    "position": "{{ index }} / {{ count }}",
+    "hint": "Enter: nächster Treffer, Shift+Enter: vorheriger"
+  },
+  "connection": {
+    "title": "Verbindung herstellen",
+    "uri": "Bolt URI",
+    "user": "Benutzername",
+    "password": "Passwort",
+    "cancel": "Abbrechen",
+    "connect": "Verbinden",
+    "disconnect": "Verbindung trennen",
+    "failed": "Verbindung fehlgeschlagen. Bitte prüfen.",
+    "unknownServer": "unbekannter Server",
+    "database": "Datenbank",
+    "defaultDatabase": "Standard"
+  },
+  "dialog": {
+    "confirm": "Bestätigen",
+    "cancel": "Abbrechen",
+    "delete": "Löschen",
+    "save": "Speichern",
+    "hide": "Verstecken",
+    "close": "Schließen",
+    "resize": "Größe ändern"
+  },
+  "add_property": {
+    "key": "Schlüssel",
+    "value": "Wert",
+    "chooseType": "Typ wählen",
+    "true": "Wahr",
+    "add": "Eigenschaft hinzufügen",
+    "keyExists": "Schlüssel existiert bereits.",
+    "groups": {
+      "simple": "Einfach",
+      "temporal": "Zeit",
+      "structured": "Strukturiert"
+    },
+    "types": {
+      "string": "Text",
+      "boolean": "Boolean",
+      "integer": "Ganzzahl",
+      "float": "Kommazahl",
+      "date": "Datum",
+      "time": "Zeit",
+      "localTime": "Zeit (lokal)",
+      "dateTime": "Zeitstempel",
+      "localDateTime": "Zeitstempel (lokal)",
+      "duration": "Dauer",
+      "point": "Koordinate",
+      "map": "Map",
+      "list": "Liste"
+    }
+  },
+  "favorites": {
+    "title": "Favoriten",
+    "empty": "Keine Favoriten gespeichert.",
+    "remove": "Entfernen"
+  },
+  "history": {
+    "title": "Query-Verlauf",
+    "ago": {
+      "seconds": "{{ count }} Sek.",
+      "minutes": "{{ count }} Min.",
+      "hours": "{{ count }} Std."
+    }
+  },
+  "schema": {
+    "title": "Datenbankschema",
+    "loading": "Lade Schema...",
+    "loadFailed": "Schema konnte nicht geladen werden: {{ error }}",
+    "labels": "Knotenlabels ({{ count }})",
+    "relationshipTypes": "Beziehungen ({{ count }})",
+    "propertyKeys": "Eigenschaften ({{ count }})"
+  },
+  "results": {
+    "title": "Query-Ergebnis",
+    "empty": "Keine Ergebnisse",
+    "rows": "{{ count }} Zeile(n)"
+  },
+  "settings": {
+    "title": "Einstellungen",
+    "interactions": "Interaktionen",
+    "ctrlZoom": "Zoom nur mit STRG",
+    "minimap": "Minimap anzeigen",
+    "editor": "Editor",
+    "autocomplete": "Autocomplete aktivieren",
+    "language": "Sprache",
+    "languages": {
+      "de": "Deutsch",
+      "en": "English"
+    },
+    "theme": "Darstellung",
+    "themes": {
+      "light": "Hell",
+      "dark": "Dunkel",
+      "system": "Wie System"
+    }
+  },
+  "nav": {
+    "query": "Query",
+    "favorites": "Favoriten",
+    "connections": "Verbindungen",
+    "schema": "Schema",
+    "history": "Verlauf",
+    "settings": "Einstellungen"
+  },
+  "layout": {
+    "force": "Force-Layout",
+    "radial": "Radiales Layout",
+    "tree": "Baum-Layout"
+  },
+  "legend": {
+    "edit": "Darstellung von {{ label }} ändern",
+    "color": "Farbe",
+    "customColor": "Eigene Farbe",
+    "size": "Größe",
+    "sizes": {
+      "s": "Klein",
+      "m": "Mittel",
+      "l": "Groß"
+    },
+    "caption": "Beschriftung",
+    "captionAuto": "Automatisch",
+    "captionLabel": "Label-Name"
   }
 }

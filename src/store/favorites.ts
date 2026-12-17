@@ -57,9 +57,9 @@ function isFavorite(query: string): boolean {
 }
 
 export {
-  isFavorite,
-  favorites,
   addQueryToFavorites,
-  removeQueryFromFavorites,
   clearFavorites,
+  favorites,
+  isFavorite,
+  removeQueryFromFavorites,
 };

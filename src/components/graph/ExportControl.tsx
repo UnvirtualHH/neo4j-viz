@@ -1,7 +1,7 @@
-import { Component } from "solid-js";
-import { ImageIcon, FileImageIcon } from "lucide-solid";
+import type { Component } from "solid-js";
 import { useAppContext } from "../../AppContext";
 import { exportGraphAsPNG, exportGraphAsSVG } from "../../utils/exportUtils";
+import { FileImageIcon, ImageIcon } from "../icons";
 
 type ExportControlProps = {
   getPixiApp?: () => any;
@@ -9,38 +9,29 @@ type ExportControlProps = {
   getMinimap?: () => any;
 };
 
-const ExportControl: Component<ExportControlProps> = ({
-  getPixiApp,
-  getGraph,
-  getMinimap,
-}) => {
+const ExportControl: Component<ExportControlProps> = (props) => {
   const { t } = useAppContext();
 
   const handleExportPNG = () => {
-    if (
-      getPixiApp &&
-      getPixiApp()?.renderer &&
-      getPixiApp()?.stage &&
-      getMinimap &&
-      getMinimap()?.container
-    ) {
+    const app = props.getPixiApp?.();
+    if (app?.renderer && app.stage) {
       exportGraphAsPNG(
-        getPixiApp().renderer,
-        getPixiApp().stage,
-        getMinimap().container
+        app.renderer,
+        app.stage,
+        props.getMinimap?.()?.container
       );
     }
   };
 
   const handleExportSVG = () => {
-    if (getGraph) {
-      exportGraphAsSVG(getGraph());
-    }
+    const graph = props.getGraph?.();
+    if (graph) exportGraphAsSVG(graph, t("export.noNodes"));
   };
 
   return (
     <div class="glass p-3 rounded-xl shadow-lg flex flex-col items-center gap-2 mb-3">
       <button
+        type="button"
         class="text-white text-2xl leading-none w-8 h-8 rounded-full flex items-center justify-center hover:scale-110 transition"
         title={t("export.png")}
         aria-label={t("export.png")}
@@ -49,6 +40,7 @@ const ExportControl: Component<ExportControlProps> = ({
         <ImageIcon class="w-5 h-5" />
       </button>
       <button
+        type="button"
         class="text-white text-2xl leading-none w-8 h-8 rounded-full flex items-center justify-center hover:scale-110 transition"
         title={t("export.svg")}
         aria-label={t("export.svg")}

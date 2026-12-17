@@ -1,28 +1,25 @@
-import { For, onCleanup, onMount } from "solid-js";
-import { queryHistory } from "../../../store/history";
+import { For } from "solid-js";
+import { useAppContext } from "../../../AppContext";
 import {
   addQueryToFavorites,
   isFavorite,
   removeQueryFromFavorites,
 } from "../../../store/favorites";
-import { Clock, Star } from "lucide-solid";
+import { queryHistory } from "../../../store/history";
+import { onClickOutside } from "../../../utils/clickOutside";
 import { formatTimeAgo } from "../../../utils/time";
+import { Clock, Star } from "../../icons";
 
 const History = (props: {
   onSelect: (query: string) => void;
   onClose: () => void;
 }) => {
+  const { t } = useAppContext();
   let popupRef: HTMLDivElement | undefined;
 
-  const handleClickOutside = (e: MouseEvent) => {
-    if (popupRef && !popupRef.contains(e.target as Node)) {
-      props.onClose();
-    }
-  };
-
-  onMount(() => document.addEventListener("mousedown", handleClickOutside));
-  onCleanup(() =>
-    document.removeEventListener("mousedown", handleClickOutside)
+  onClickOutside(
+    () => popupRef,
+    () => props.onClose()
   );
 
   return (
@@ -32,7 +29,7 @@ const History = (props: {
     >
       <h3 class="font-semibold text-gray-700 mb-3 flex items-center gap-2">
         <Clock class="w-4 h-4" />
-        Query-Verlauf
+        {t("history.title")}
       </h3>
 
       <div class="space-y-2">
@@ -42,6 +39,7 @@ const History = (props: {
             return (
               <div class="relative group">
                 <button
+                  type="button"
                   onClick={() => props.onSelect(entry.query)}
                   title={entry.query}
                   class="w-full text-left border border-gray-200 rounded-lg p-2 bg-white hover:bg-gray-50 transition flex flex-col items-start pr-8"
@@ -53,11 +51,14 @@ const History = (props: {
                     class="text-xs text-gray-400 mt-1"
                     title={new Date(entry.timestamp).toLocaleString()}
                   >
-                    {formatTimeAgo(entry.timestamp)}
+                    {formatTimeAgo(entry.timestamp, (unit, count) =>
+                      t(`history.ago.${unit}`, { count })
+                    )}
                   </span>
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => {
                     if (favorite()) {
                       removeQueryFromFavorites(entry.query);
@@ -67,7 +68,9 @@ const History = (props: {
                   }}
                   class="absolute top-2 right-2 transition"
                   title={
-                    favorite() ? "Aus Favoriten entfernen" : "Zu Favoriten"
+                    favorite()
+                      ? t("cypher_editor.removeFromFavorites")
+                      : t("cypher_editor.addToFavorits")
                   }
                 >
                   <Star

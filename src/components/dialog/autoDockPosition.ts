@@ -34,7 +34,6 @@ export function autoDockPosition(
       return { x: padding, y: (vh - height) / 2 };
     case "center-right":
       return { x: vw - width - padding, y: (vh - height) / 2 };
-    case "center":
     default:
       return { x: (vw - width) / 2, y: (vh - height) / 2 };
   }

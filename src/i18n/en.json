@@ -2,11 +2,13 @@
   "title": "neo4j Viz",
   "export": {
     "png": "Export as PNG",
-    "svg": "Export as SVG"
+    "svg": "Export as SVG",
+    "noNodes": "No nodes to export."
   },
   "zoom": {
     "in": "Zoom in",
-    "out": "Zoom out"
+    "out": "Zoom out",
+    "fit": "Fit to screen"
   },
   "cypher_editor": {
     "title": "Cypher Editor",
@@ -21,12 +23,158 @@
     "addToFavorits": "Add to Favorites"
   },
   "errors": {
-    "unkonwnError": "Unknown Error"
+    "unkonwnError": "Unknown Error",
+    "connectionFailed": "Could not establish a connection."
   },
   "properties_dialog": {
     "copy_property": "Copy",
     "read_only": "Read Only",
     "click_to_edit": "Click to Edit",
-    "delete_property": "Delete Property"
+    "delete_property": "Delete Property",
+    "title": "Properties",
+    "add_property": "Add property",
+    "close_add_form": "Close form",
+    "no_properties": "No properties",
+    "confirm_delete": "Do you really want to delete this element?",
+    "delete_failed": "Deleting failed",
+    "node": "Node",
+    "relationship": "Relationship"
+  },
+  "graph": {
+    "expanded": "Added {{ nodes }} nodes and {{ rels }} relationships",
+    "nothingToExpand": "No further neighbours",
+    "expandFailed": "Could not load neighbours",
+    "saved": "Saved",
+    "saveFailed": "Saving failed",
+    "hint": "Double-click a node to load its neighbours"
+  },
+  "search": {
+    "placeholder": "Search graph...",
+    "matches": "{{ count }} matches",
+    "clear": "Clear search",
+    "position": "{{ index }} / {{ count }}",
+    "hint": "Enter: next match, Shift+Enter: previous"
+  },
+  "connection": {
+    "title": "Connect",
+    "uri": "Bolt URI",
+    "user": "User name",
+    "password": "Password",
+    "cancel": "Cancel",
+    "connect": "Connect",
+    "disconnect": "Disconnect",
+    "failed": "Connection failed. Please check.",
+    "unknownServer": "unknown server",
+    "database": "Database",
+    "defaultDatabase": "default"
+  },
+  "dialog": {
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "save": "Save",
+    "hide": "Hide",
+    "close": "Close",
+    "resize": "Resize"
+  },
+  "add_property": {
+    "key": "Key",
+    "value": "Value",
+    "chooseType": "Choose type",
+    "true": "True",
+    "add": "Add property",
+    "keyExists": "Key already exists.",
+    "groups": {
+      "simple": "Simple",
+      "temporal": "Temporal",
+      "structured": "Structured"
+    },
+    "types": {
+      "string": "Text",
+      "boolean": "Boolean",
+      "integer": "Integer",
+      "float": "Decimal",
+      "date": "Date",
+      "time": "Time",
+      "localTime": "Time (local)",
+      "dateTime": "Date and time",
+      "localDateTime": "Date and time (local)",
+      "duration": "Duration",
+      "point": "Point",
+      "map": "Map",
+      "list": "List"
+    }
+  },
+  "favorites": {
+    "title": "Favorites",
+    "empty": "No favorites saved.",
+    "remove": "Remove"
+  },
+  "history": {
+    "title": "Query history",
+    "ago": {
+      "seconds": "{{ count }} sec",
+      "minutes": "{{ count }} min",
+      "hours": "{{ count }} h"
+    }
+  },
+  "schema": {
+    "title": "Database schema",
+    "loading": "Loading schema...",
+    "loadFailed": "Could not load schema: {{ error }}",
+    "labels": "Node labels ({{ count }})",
+    "relationshipTypes": "Relationship types ({{ count }})",
+    "propertyKeys": "Property keys ({{ count }})"
+  },
+  "results": {
+    "title": "Query result",
+    "empty": "No results",
+    "rows": "{{ count }} row(s)"
+  },
+  "settings": {
+    "title": "Settings",
+    "interactions": "Interactions",
+    "ctrlZoom": "Zoom only with Ctrl",
+    "minimap": "Show minimap",
+    "editor": "Editor",
+    "autocomplete": "Enable autocomplete",
+    "language": "Language",
+    "languages": {
+      "de": "Deutsch",
+      "en": "English"
+    },
+    "theme": "Appearance",
+    "themes": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "Match system"
+    }
+  },
+  "nav": {
+    "query": "Query",
+    "favorites": "Favorites",
+    "connections": "Connections",
+    "schema": "Schema",
+    "history": "History",
+    "settings": "Settings"
+  },
+  "layout": {
+    "force": "Force layout",
+    "radial": "Radial layout",
+    "tree": "Tree layout"
+  },
+  "legend": {
+    "edit": "Change how {{ label }} looks",
+    "color": "Color",
+    "customColor": "Custom color",
+    "size": "Size",
+    "sizes": {
+      "s": "Small",
+      "m": "Medium",
+      "l": "Large"
+    },
+    "caption": "Caption",
+    "captionAuto": "Automatic",
+    "captionLabel": "Label name"
   }
 }

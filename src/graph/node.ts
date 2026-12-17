@@ -1,99 +1,81 @@
-import { FederatedPointerEvent, Graphics, PointData, Text } from "pixi.js";
+import { Container, Graphics, Text } from "pixi.js";
 import { darkenColor } from "../utils/color";
+import type { GraphNode } from "./model";
+import {
+  captionFor,
+  colorForLabel,
+  radiusFor,
+  SIZE_RADIUS,
+  textColorFor,
+  wrapCaption,
+} from "./style";
 
-type NodeId = string | number;
+export const NODE_RADIUS = SIZE_RADIUS.m;
 
-type NodeProperties = {
-  id: NodeId;
-  position: PointData;
-  radius: number;
+/**
+ * One node on screen. Position fields `x`/`y` and the velocity/fix fields are
+ * shared with d3-force, which moves the node during the force layout.
+ */
+class Node extends Container {
+  readonly id: string;
+  model: GraphNode;
+  radius = NODE_RADIUS;
   color: number;
   label: string;
-  properties?: Record<string, any>;
-  labels?: string[];
-  onDragStart?: (event: FederatedPointerEvent) => void;
-  onClick?: (event: FederatedPointerEvent) => void;
-};
 
-class Node extends Graphics {
-  id: NodeId;
-  radius: number;
-  color: number;
-  margin: number;
-  label: string;
-  properties: Record<string, any>;
-  labels: string[];
-  vx: number;
-  vy: number;
-  mass: number;
-  onClick?: (event: FederatedPointerEvent) => void;
+  // d3-force simulation fields
+  vx = 0;
+  vy = 0;
+  fx: number | null = null;
+  fy: number | null = null;
+  index?: number;
 
+  #circle = new Graphics();
+  #caption: Text;
   #highlighted = false;
-  #labelText: Text;
+  #selected = false;
 
-  constructor(props: NodeProperties) {
+  constructor(model: GraphNode) {
     super();
-    this.id = props.id;
-    this.position.set(props.position.x, props.position.y);
-    this.radius = props.radius;
-    this.color = props.color;
-    this.margin = 5;
-    this.label = props.label || "";
-    this.properties = props.properties ?? {};
-    this.labels = props.labels ?? [];
-    this.vx = 0;
-    this.vy = 0;
-    this.mass = (2 * Math.PI * this.radius) / 1.5;
+    this.id = model.id;
+    this.model = model;
+    this.color = colorForLabel(model.labels[0]);
+    this.label = captionFor(model);
+    this.radius = radiusFor(model);
 
+    this.#caption = new Text({
+      text: "",
+      style: {
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 10,
+        fontWeight: "600",
+        fill: textColorFor(this.color),
+        align: "center",
+        lineHeight: 12,
+      },
+      resolution: window.devicePixelRatio || 1,
+    });
+    this.#caption.anchor.set(0.5);
+
+    this.addChild(this.#circle, this.#caption);
     this.eventMode = "static";
     this.cursor = "pointer";
-
-    this.onClick = props.onClick;
-
-    this.on("pointerdown", (event) => {
-      setTimeout(() => props.onDragStart?.(event), 0);
-    });
-
-    this.on("pointertap", (event) => {
-      props.onClick?.(event);
-    });
-
-    this.#labelText = new Text({
-      text: this.label,
-      style: {
-        fontSize: 12,
-        fill: 0xffffff,
-        align: "center",
-      },
-      resolution: 5,
-    });
-
-    this.#labelText.anchor.set(0.5);
-    this.#labelText.x = 0;
-    this.#labelText.y = 0;
-
     this.redraw();
   }
 
-  redraw() {
-    this.clear();
-    const strokeColor = this.#highlighted
-      ? 0xffff00
-      : darkenColor(this.color, 50);
-    const strokeWidth = this.#highlighted ? 4 : 2;
+  /** Replaces the data (after editing) and updates caption and color. */
+  setModel(model: GraphNode) {
+    this.model = model;
+    this.restyle();
+  }
 
-    this.circle(0, 0, this.radius);
-
-    this.fill(this.color);
-
-    this.stroke({
-      color: strokeColor,
-      width: strokeWidth,
-    });
-
-    if (this.#labelText.parent !== this) {
-      this.addChild(this.#labelText);
-    }
+  /** Re-reads color, size and caption from the label style. */
+  restyle() {
+    this.color = colorForLabel(this.model.labels[0]);
+    this.label = captionFor(this.model);
+    this.radius = radiusFor(this.model);
+    this.#caption.style.fill = textColorFor(this.color);
+    this.redraw();
   }
 
   setHighlight(state: boolean) {
@@ -101,23 +83,60 @@ class Node extends Graphics {
     this.redraw();
   }
 
-  isHighlighted(): boolean {
+  setSelected(state: boolean) {
+    this.#selected = state;
+    this.redraw();
+  }
+
+  isHighlighted() {
     return this.#highlighted;
   }
 
-  getCenter(): PointData {
-    return this.position;
+  /**
+   * Text is rendered into a texture at this resolution. It should match
+   * the zoom: a texture much sharper than the screen gets shrunk, and that
+   * makes the letters look ragged.
+   */
+  setTextResolution(resolution: number) {
+    this.#caption.resolution = resolution;
   }
 
-  get data() {
-    return {
-      label: this.label,
-      color: this.color,
-      ...this.properties,
-      labels: this.labels.join(", "),
-    };
+  setCaptionVisible(visible: boolean) {
+    this.#caption.visible = visible;
+  }
+
+  redraw() {
+    const g = this.#circle;
+    g.clear();
+    const r = this.radius;
+    // Soft drop shadow: a few transparent rings, cheaper than a blur filter.
+    for (const [grow, alpha] of [
+      [5, 0.05],
+      [3, 0.08],
+      [1.5, 0.12],
+    ] as const) {
+      g.circle(0, 1.5, r + grow).fill({ color: 0x000000, alpha });
+    }
+    if (this.#selected) {
+      g.circle(0, 0, r + 7).fill({ color: this.color, alpha: 0.3 });
+    }
+    g.circle(0, 0, r).fill(this.color);
+    // A slightly lighter top half gives the flat circle a little depth.
+    g.circle(0, -r * 0.18, r * 0.82).fill({ color: 0xffffff, alpha: 0.07 });
+    g.circle(0, 0, r).stroke({
+      color: this.#highlighted ? 0xffc400 : darkenColor(this.color, 18),
+      width: this.#highlighted ? 3 : 1.5,
+      alignment: 1,
+    });
+    // Bigger nodes fit more text: up to two lines.
+    const fontSize = this.radius < 20 ? 8.5 : this.radius > 28 ? 11 : 9.5;
+    this.#caption.style.fontSize = fontSize;
+    this.#caption.style.lineHeight = fontSize * 1.2;
+    this.#caption.text = wrapCaption(
+      this.label,
+      Math.max(4, Math.floor((this.radius * 1.75) / (fontSize * 0.58)))
+    );
   }
 }
 
 export default Node;
-export type { NodeId, NodeProperties };

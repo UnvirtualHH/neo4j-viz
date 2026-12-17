@@ -1,34 +1,73 @@
-## Usage
+# neo4j-viz
 
-Those templates dependencies are maintained via [pnpm](https://pnpm.io) via `pnpm up -Lri`.
+A browser-based explorer for Neo4j graph databases. Write Cypher with
+highlighting and autocompletion, view results as an interactive graph or
+table, and edit node properties in place.
 
-This is the reason you see a `pnpm-lock.yaml`. That being said, any package manager will work. This file can be safely be removed once you clone a template.
+Built with [SolidJS](https://solidjs.com), [PixiJS](https://pixijs.com) and
+the official [neo4j-driver](https://github.com/neo4j/neo4j-javascript-driver).
+
+## Features
+
+- Cypher editor with syntax highlighting and schema-aware autocompletion
+- Graph view (WebGL via PixiJS) with force, radial and tree layouts,
+  zoom, minimap and search
+- Per-label styling: color, size and caption, like Neo4j Browser
+- Double-click a node to load its neighbours
+- Multiple databases (choose one in the connection dialog)
+- Table view for non-graph results
+- Inspect, edit and delete nodes and relationships
+- Query history and favorites, stored locally in the browser
+- Export as PNG or SVG
+- German and English UI, light and dark theme
+
+## Getting started
+
+Requirements: Node.js 22.12+ and pnpm (`corepack enable`), Docker for the
+local database.
 
 ```bash
-$ npm install # or pnpm install or yarn install
+pnpm install
+pnpm db:up                   # Neo4j on bolt://localhost:7687, user neo4j / devpassword
+pnpm db:seed                 # optional: sample film graph (replaces all data!)
+pnpm dev                     # http://localhost:3000
 ```
 
-### Learn more on the [Solid Website](https://solidjs.com) and come chat with us on our [Discord](https://discord.com/invite/solidjs)
+Connect via the database icon in the bottom bar. For sample data run
+`:play movies` in the Neo4j Browser at http://localhost:7474.
 
-## Available Scripts
+## Scripts
 
-In the project directory, you can run:
+| Command                       | What it does                                          |
+| ----------------------------- | ----------------------------------------------------- |
+| `pnpm dev`                    | Dev server with hot reload                            |
+| `pnpm build`                  | Production build into `dist/`                         |
+| `pnpm typecheck`              | TypeScript check                                      |
+| `pnpm lint` / `pnpm lint:fix` | Biome lint and format                                 |
+| `pnpm test`                   | Vitest unit tests                                     |
+| `pnpm check`                  | typecheck, lint and test in one go                    |
+| `pnpm db:up`                  | Start the local Neo4j (Docker)                        |
+| `pnpm db:seed`                | Load `scripts/seed.cypher` (wipes the database first) |
 
-### `npm run dev` or `npm start`
+## Docker
 
-Runs the app in the development mode.<br>
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+The image builds the app and serves it with nginx:
 
-The page will reload if you make edits.<br>
+```bash
+docker build -t neo4j-viz .
+docker run -p 8080:80 neo4j-viz
+```
 
-### `npm run build`
+or `docker compose --profile app up -d --build` for app and database together.
 
-Builds the app for production to the `dist` folder.<br>
-It correctly bundles Solid in production mode and optimizes the build for the best performance.
+The nginx config sends a Content-Security-Policy and other security headers
+(`security-headers.conf`). `connect-src` allows `ws:`/`wss:` to any host,
+because the app connects to whatever Neo4j server you enter.
 
-The build is minified and the filenames include the hashes.<br>
-Your app is ready to be deployed!
+Pushing a version tag (`v1.2.3`) publishes a multi-arch image to
+`ghcr.io/unvirtualhh/neo4j-viz` via `.github/workflows/release.yml`.
 
-## Deployment
+## Roadmap
 
-You can deploy the `dist` folder to any static host provider (netlify, surge, now, etc.)
+See [MODERNISIERUNG.md](MODERNISIERUNG.md) (German) for the modernisation plan,
+including the move to Solid 2.

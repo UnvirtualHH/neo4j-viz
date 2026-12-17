@@ -1,5 +1,6 @@
+import type { DbSchema } from "@neo4j-cypher/language-support";
 import { createSignal } from "solid-js";
-import { autocomplete, DbSchema } from "@neo4j-cypher/language-support";
+import { cypherSupport } from "./cypherSupport";
 
 type Suggestion = {
   label: string;
@@ -16,18 +17,25 @@ const CompletionKindMap: Record<number, string> = {
   25: "type",
 };
 
-export function useCypherAutocomplete(schema: DbSchema) {
+/** Suggestion state for the editor. `schema` is read on every update, so it may change. */
+export function useCypherAutocomplete(
+  schema: () => DbSchema | null | undefined
+) {
   const [suggestions, setSuggestions] = createSignal<Suggestion[]>([]);
   const [selectedIndex, setSelectedIndex] = createSignal(0);
 
   const updateSuggestions = (code: string, cursor: number) => {
-    if (!code || cursor < 0) {
+    const currentSchema = schema();
+    const support = cypherSupport();
+    if (!code || cursor < 0 || !currentSchema || !support) {
       setSuggestions([]);
       return;
     }
 
     try {
-      const rawItems = autocomplete(code, schema, cursor);
+      const rawItems = support.autocomplete(code, currentSchema, {
+        caretPosition: cursor,
+      });
       const mappedItems = rawItems.map((item) => ({
         label: item.label,
         kind: CompletionKindMap[item.kind ?? -1] || "unknown",

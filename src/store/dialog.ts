@@ -1,5 +1,5 @@
-import { JSX } from "solid-js/h/jsx-runtime";
-import { createStore } from "solid-js/store";
+import type { JSX } from "@solidjs/web";
+import { createStore } from "solid-js";
 
 type TrayDialog = {
   id: string;
@@ -11,11 +11,11 @@ type TrayDialog = {
 const [trayDialogs, setTrayDialogs] = createStore<TrayDialog[]>([]);
 
 function addToTray(dialog: TrayDialog) {
-  setTrayDialogs((prev) => [...prev.filter((d) => d.id !== dialog.id), dialog]);
+  setTrayDialogs((list) => [...list.filter((d) => d.id !== dialog.id), dialog]);
 }
 
 function removeFromTray(id: string) {
-  setTrayDialogs((prev) => prev.filter((d) => d.id !== id));
+  setTrayDialogs((list) => list.filter((d) => d.id !== id));
 }
 
-export { trayDialogs, addToTray, removeFromTray };
+export { addToTray, removeFromTray, trayDialogs };

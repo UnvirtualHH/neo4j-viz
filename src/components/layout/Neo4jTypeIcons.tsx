@@ -1,17 +1,17 @@
+import type { JSX } from "@solidjs/web";
+import type { Neo4jValueType } from "../../types/neo4jvalues";
 import {
-  Type,
-  Check,
-  Hash,
-  Divide,
   Calendar,
+  Check,
   Clock,
-  Timer,
-  MapPin,
-  List,
+  Divide,
+  Hash,
   LayoutList,
-} from "lucide-solid";
-import type { JSX } from "solid-js";
-import { Neo4jValueType } from "../../types/neo4jvalues";
+  List,
+  MapPin,
+  Timer,
+  Type,
+} from "../icons";
 
 export const neo4jTypeIcons: Record<
   Neo4jValueType | "id" | "elementId" | "any",

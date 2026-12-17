@@ -1,8 +1,11 @@
-import '@pixi/extract';
 /* @refresh reload */
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 
+// Pixi generates shader code at runtime unless this is loaded; it lets the
+// app run under a Content-Security-Policy without 'unsafe-eval'.
+import "pixi.js/unsafe-eval";
 import "./index.css";
+import "./store/theme";
 import App from "./App";
 
 const root = document.getElementById("root");

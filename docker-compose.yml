@@ -1,0 +1,24 @@
+# Local Neo4j for development: `docker compose up -d neo4j`
+# Browser UI: http://localhost:7474, Bolt: bolt://localhost:7687 (neo4j / devpassword)
+# Load sample data in the app or Neo4j Browser with `:play movies`.
+#
+# `docker compose up -d --build app` also serves the production build on http://localhost:8080
+services:
+  neo4j:
+    image: neo4j:5-community
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      NEO4J_AUTH: neo4j/devpassword
+    volumes:
+      - neo4j-data:/data
+
+  app:
+    build: .
+    ports:
+      - "8080:80"
+    profiles: [app]
+
+volumes:
+  neo4j-data:

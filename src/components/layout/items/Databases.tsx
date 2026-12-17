@@ -1,53 +1,46 @@
-import {
-  Eye,
-  EyeOff,
-  KeyRound,
-  LogOut,
-  Plug,
-  Server,
-  User,
-} from "lucide-solid";
+import { createSignal, For, Show } from "solid-js";
+import { useAppContext } from "../../../AppContext";
 import {
   connectionDetails,
   connectToNeo4j,
+  currentDatabase,
+  databases,
   disconnectNeo4j,
   isConnected,
+  lastConnectionDetails,
+  selectDatabase,
   serverInfo,
 } from "../../../store/connection";
-import { createSignal, onMount, onCleanup, Show } from "solid-js";
+import { onClickOutside } from "../../../utils/clickOutside";
+import { Database, LogOut, Plug, Server, User } from "../../icons";
 
 const Databases = (props: { onClose: () => void }) => {
+  const { t } = useAppContext();
   let popupRef: HTMLDivElement | undefined;
 
-  const [uri, setUri] = createSignal("bolt://localhost:7687");
-  const [username, setUsername] = createSignal("neo4j");
+  const last = lastConnectionDetails();
+  const [uri, setUri] = createSignal(last?.uri ?? "bolt://localhost:7687");
+  const [username, setUsername] = createSignal(last?.user ?? "neo4j");
   const [password, setPassword] = createSignal("");
   const [error, setError] = createSignal<string | null>(null);
-  const [showPassword, setShowPassword] = createSignal(false);
 
   const connect = async () => {
     try {
       await connectToNeo4j(uri(), username(), password());
       props.onClose();
     } catch {
-      setError("Verbindung fehlgeschlagen. Bitte prüfen.");
+      setError(t("connection.failed"));
     }
   };
 
-  const handleClickOutside = (event: MouseEvent) => {
-    if (popupRef && !popupRef.contains(event.target as Node)) {
-      props.onClose();
-    }
-  };
-
-  onMount(() => document.addEventListener("mousedown", handleClickOutside));
-  onCleanup(() =>
-    document.removeEventListener("mousedown", handleClickOutside)
+  onClickOutside(
+    () => popupRef,
+    () => props.onClose()
   );
 
   return (
     <div
-      ref={popupRef}
+      ref={(el) => (popupRef = el)}
       class="absolute bottom-20 left-1/2 -translate-x-1/2 z-50 w-80 bg-white/90 backdrop-blur-md border border-gray-300 rounded-xl shadow-xl p-5 animate-slide-up"
     >
       <Show when={isConnected()}>
@@ -63,57 +56,70 @@ const Databases = (props: { onClose: () => void }) => {
             <p class="text-sm text-gray-600 mb-1 flex items-center gap-2">
               <User class="w-4 h-4" /> {connectionDetails()?.user}
             </p>
-            <p class="text-sm text-gray-600 mb-1 flex items-center gap-2">
-              <KeyRound class="w-4 h-4" />
-              {showPassword() ? connectionDetails()?.password : "●●●●●●●●"}
-              <button
-                onClick={() => setShowPassword(!showPassword())}
-                class="ml-auto text-gray-500 hover:text-gray-700"
-              >
-                {showPassword() ? (
-                  <EyeOff class="w-4 h-4" />
-                ) : (
-                  <Eye class="w-4 h-4" />
-                )}
-              </button>
-            </p>
             <p class="text-sm text-gray-500 mb-3 flex items-center gap-2">
               <Server class="w-4 h-4" />{" "}
-              {serverInfo()?.agent ?? "unbekannter Server"}
+              {serverInfo()?.agent ?? t("connection.unknownServer")}
             </p>
+
+            <Show when={databases().length > 0}>
+              <label class="text-sm text-gray-700 mb-3 flex items-center gap-2">
+                <Database class="w-4 h-4" />
+                <span class="sr-only">{t("connection.database")}</span>
+                <select
+                  class="flex-1 px-2 py-1 rounded border border-gray-300 text-sm bg-white"
+                  title={t("connection.database")}
+                  value={currentDatabase() ?? ""}
+                  onChange={(e) =>
+                    selectDatabase(e.currentTarget.value || null)
+                  }
+                >
+                  <option value="">{t("connection.defaultDatabase")}</option>
+                  <For each={databases()}>
+                    {(db) => (
+                      <option value={db.name} disabled={db.status !== "online"}>
+                        {db.name}
+                        {db.isDefault ? " ★" : ""}
+                        {db.status !== "online" ? ` (${db.status})` : ""}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
+            </Show>
 
             <div class="flex justify-end">
               <button
+                type="button"
                 onClick={async () => {
                   await disconnectNeo4j();
                 }}
                 class="flex items-center gap-1 text-red-600 hover:text-red-800 text-sm"
               >
-                <LogOut class="w-4 h-4" /> Verbindung trennen
+                <LogOut class="w-4 h-4" /> {t("connection.disconnect")}
               </button>
             </div>
           </div>
         }
       >
         <h3 class="text-sm font-semibold mb-3 text-gray-700">
-          Verbindung herstellen
+          {t("connection.title")}
         </h3>
         <input
           class="w-full mb-2 px-3 py-2 rounded border border-gray-300 text-sm"
-          placeholder="Bolt URI"
+          placeholder={t("connection.uri")}
           value={uri()}
           onInput={(e) => setUri(e.currentTarget.value)}
         />
         <input
           class="w-full mb-2 px-3 py-2 rounded border border-gray-300 text-sm"
-          placeholder="Benutzername"
+          placeholder={t("connection.user")}
           value={username()}
           onInput={(e) => setUsername(e.currentTarget.value)}
         />
         <input
           type="password"
           class="w-full mb-3 px-3 py-2 rounded border border-gray-300 text-sm"
-          placeholder="Passwort"
+          placeholder={t("connection.password")}
           value={password()}
           onInput={(e) => setPassword(e.currentTarget.value)}
         />
@@ -122,16 +128,18 @@ const Databases = (props: { onClose: () => void }) => {
 
         <div class="flex justify-end gap-2 text-sm">
           <button
+            type="button"
             onClick={props.onClose}
             class="text-gray-500 hover:text-gray-700"
           >
-            Abbrechen
+            {t("connection.cancel")}
           </button>
           <button
+            type="button"
             onClick={connect}
             class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded"
           >
-            Verbinden
+            {t("connection.connect")}
           </button>
         </div>
       </Show>

@@ -1,4 +1,5 @@
-import { Renderer, Container } from "pixi.js";
+import type { Container, Renderer } from "pixi.js";
+import { graphTheme } from "../graph/style";
 
 /**
  * Exports a PixiJS container (the graph) as a PNG image and triggers download.
@@ -12,45 +13,33 @@ export function exportGraphAsPNG(
   minimap?: Container,
   filename = "graph.png"
 ) {
-  // Hide minimap if present
-  const wasVisible = !!(minimap && minimap.visible);
+  // The minimap is an overlay and should not end up in the image.
+  const wasVisible = minimap?.visible ?? false;
   if (minimap) minimap.visible = false;
 
-  const extract = (renderer as any).extract;
-  if (!extract) {
-    alert(
-      "PixiJS extract is not available on the renderer. Please ensure you are using pixiApp.renderer and PixiJS v8+."
-    );
-    if (minimap) minimap.visible = !!wasVisible;
-    return;
+  try {
+    renderer.extract.download({
+      target: stage,
+      filename,
+      clearColor: renderer.background.color,
+    });
+  } finally {
+    if (minimap) minimap.visible = wasVisible;
   }
-  renderer.render(stage);
-  const canvas = extract.canvas(stage);
-  canvas.toBlob((blob: Blob | null) => {
-    if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    if (minimap) minimap.visible = !!wasVisible;
-  }, "image/png");
-  // Restore minimap in case toBlob is async
-  if (minimap) minimap.visible = !!wasVisible;
 }
-
-// If you see an error about extract, try adding: import '@pixi/extract'; at your main entry point.
 
 /**
  * Exports a PixiJS container as SVG and triggers download. Requires all graphics to be vector.
  * PixiJS does not natively support SVG export for arbitrary containers! You need to use a plugin or custom serialization.
  * @param graphContainer The main graph container
+ * @param emptyMessage Shown when there are no nodes to export
  * @param filename The download filename
  */
-export function exportGraphAsSVG(graphContainer: any, filename = "graph.svg") {
+export function exportGraphAsSVG(
+  graphContainer: any,
+  emptyMessage: string,
+  filename = "graph.svg"
+) {
   const nodes =
     typeof graphContainer.getNodes === "function"
       ? graphContainer.getNodes()
@@ -60,7 +49,7 @@ export function exportGraphAsSVG(graphContainer: any, filename = "graph.svg") {
       ? graphContainer.getEdges()
       : [];
   if (!nodes.length) {
-    alert("No nodes to export.");
+    alert(emptyMessage);
     return;
   }
 
@@ -84,14 +73,14 @@ export function exportGraphAsSVG(graphContainer: any, filename = "graph.svg") {
   svg += `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${minX} ${minY} ${width} ${height}">\n`;
 
   // Add background rectangle
-  svg += `<rect x="${minX}" y="${minY}" width="${width}" height="${height}" fill="#888888" />\n`;
+  svg += `<rect x="${minX}" y="${minY}" width="${width}" height="${height}" fill="${`#${graphTheme.background.toString(16).padStart(6, "0")}`}" />\n`;
 
   // Draw edges
   for (const edge of edges) {
     const start = edge.startNode.position;
     const end = edge.endNode.position;
     const color = edge.color
-      ? "#" + edge.color.toString(16).padStart(6, "0")
+      ? `#${edge.color.toString(16).padStart(6, "0")}`
       : "#bbb";
     const thickness = edge.thickness ?? 2;
     svg += `<line x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}" stroke="${color}" stroke-width="${thickness}" />\n`;
@@ -108,7 +97,7 @@ export function exportGraphAsSVG(graphContainer: any, filename = "graph.svg") {
       const my = (start.y + end.y) / 2;
       svg += `<text x="${mx}" y="${
         my - 6
-      }" font-family="Arial, sans-serif" font-size="12" fill="#fff" text-anchor="middle" alignment-baseline="baseline">${escapeXml(
+      }" font-family="Arial, sans-serif" font-size="12" fill="${`#${graphTheme.edgeLabel.toString(16).padStart(6, "0")}`}" text-anchor="middle" alignment-baseline="baseline">${escapeXml(
         labelValue
       )}</text>\n`;
     }
@@ -116,7 +105,7 @@ export function exportGraphAsSVG(graphContainer: any, filename = "graph.svg") {
 
   // Draw nodes
   for (const node of nodes) {
-    const color = "#" + node.color.toString(16).padStart(6, "0");
+    const color = `#${node.color.toString(16).padStart(6, "0")}`;
     svg += `<circle cx="${node.position.x}" cy="${node.position.y}" r="${node.radius}" fill="${color}" />\n`;
     if (node.label) {
       svg += `<text x="${node.position.x}" y="${
@@ -146,7 +135,7 @@ export function exportGraphAsSVG(graphContainer: any, filename = "graph.svg") {
 
 // Helper to escape XML special chars
 function escapeXml(unsafe: string): string {
-  return unsafe.replace(/[<>&"']/g, function (c) {
+  return unsafe.replace(/[<>&"']/g, (c) => {
     switch (c) {
       case "<":
         return "&lt;";

@@ -1,5 +1,5 @@
-import { Component } from "solid-js";
-import { AlertTriangle } from "lucide-solid";
+import type { Component } from "solid-js";
+import { AlertTriangle } from "../icons";
 
 type ErrorBannerProps = {
   message: string;
