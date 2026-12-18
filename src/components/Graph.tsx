@@ -12,7 +12,7 @@ import type Edge from "../graph/edge";
 import type { GraphData } from "../graph/model";
 import NetworkGraph, { type LayoutType } from "../graph/networkgraph";
 import type Node from "../graph/node";
-import { graphTheme, renderResolution } from "../graph/style";
+import { captionFor, graphTheme, renderResolution } from "../graph/style";
 import {
   getNeighbours,
   updateNodeProperties,
@@ -48,6 +48,10 @@ type Inspected = {
   kind: "node" | "relationship";
   id: string;
   title: string;
+  /** Node labels, or the relationship type. */
+  labels: string[];
+  /** For a relationship: captions of its start and end node. */
+  endpoints?: [string, string];
   data: Record<string, unknown>;
 };
 
@@ -197,6 +201,7 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       kind: "node",
       id: node.id,
       title: node.model.labels.join(", ") || "Node",
+      labels: node.model.labels,
       data: node.model.properties,
     });
   }
@@ -207,6 +212,11 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       kind: "relationship",
       id: edge.id,
       title: edge.model.type,
+      labels: [edge.model.type],
+      endpoints: [edge.model.startId, edge.model.endId].map((id) => {
+        const end = graph.getNode(id);
+        return end ? captionFor(end.model) : "?";
+      }) as [string, string],
       data: edge.model.properties,
     });
   }
@@ -564,7 +574,8 @@ const Graph: Component<{ data: GraphData }> = (props) => {
         {(item) => (
           <PropertiesDialog
             data={item.data}
-            title={item.title}
+            labels={item.labels}
+            endpoints={item.endpoints}
             type={item.kind}
             elementId={item.id}
             onClose={() => {
