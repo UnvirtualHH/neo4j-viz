@@ -124,7 +124,7 @@ Umgesetzt:
 - **Beziehungs-Properties speichern** (Bug 8). Gelöschte Elemente verschwinden sofort aus dem Bild. Ganzzahlen bleiben beim Bearbeiten Ganzzahlen (vorher wurde aus `2000` ein `2000.0`). Integer in Tabellen werden auch in Listen/Maps umgewandelt (Bug 12).
 - Beispieldaten: `pnpm db:seed` lädt einen kleinen ausgedachten Film-Graphen (47 Knoten, 132 Beziehungen, inkl. Doppelkanten und einer Schleife).
 
-Offen / Ideen für Phase 4: Web Worker fürs Layout bei sehr großen Graphen. (Kantenbeschriftung beim Herauszoomen ausblenden und Minimap nur bei Änderung neu zeichnen sind erledigt, siehe Phase 4.)
+Web Worker fürs Layout: erledigt, siehe „Layout im Web Worker“ weiter unten. (Kantenbeschriftung beim Herauszoomen ausblenden und Minimap nur bei Änderung neu zeichnen sind erledigt, siehe Phase 4.)
 
 - Datenmodell neu: aus _allen_ Werten eines Records rekursiv Knoten, Beziehungen und Paths sammeln (behebt Bug 9), Ergebnis als `{nodes: Map, rels: Map}`
 - `NetworkGraph` als einzige Stelle, die Node/Edge-Objekte erzeugt (behebt Bug 3)
@@ -184,7 +184,13 @@ Umgesetzt:
 - **Lint-Warnungen aufgeräumt**: Biome meldet nichts mehr (vorher 24 Warnungen). Die `any`-Typen sind durch echte Typen ersetzt. Beim SVG-Export kam dabei heraus, dass er teils auf Kantenfelder zugriff, die es gar nicht gibt (Beschriftung, Linienstärke); er nutzt jetzt die echten. Der Zoom-Regler ist jetzt ein richtiger Schieberegler, auch per Pfeiltasten bedienbar, und die Autocomplete-Liste ist als Auswahlliste ausgezeichnet. Zwei Hinweise sind bewusst begründet abgeschaltet: Dialoge verschieben und in der Größe ändern geht nur mit der Maus, das ist ein Zusatz. Unbenutzte Reste aus der Projektvorlage (`logo.svg`, `App.module.css`) sind gelöscht.
 - **Browser-Tests mit Playwright** (`e2e/`, `pnpm e2e`): Sie bedienen die App wie ein Mensch gegen eine echte Neo4j: Abfrage ausführen, Fehlermarkierung, Signatur-Hilfe, Formatieren, Knoten über „+“ anlegen, mit Umschalt+Ziehen verbinden, Eigenschaft ändern und Knoten löschen; Anlegen, Ändern und Löschen auch wieder rückgängig machen. Jeder Test legt seine Daten selbst an (Label `E2E`) und räumt sie wieder ab. In der CI laufen sie in einem eigenen Job gegen einen frischen Neo4j-Container. Damit ersetzen sie die geplanten Komponententests: Sie prüfen das Zusammenspiel und hängen nicht an einer Testbibliothek, die Solid 2 noch nicht stabil unterstützt.
 
-Offen / Ideen: Web Worker fürs Layout bei sehr großen Graphen.
+### Layout im Web Worker ✅ erledigt
+
+Die d3-Simulation rechnet nicht mehr im Haupt-Thread, sondern in einem Web Worker (`src/graph/layout/forceWorker.ts`). Der Kern (`layout/force.ts`) kennt nur Punkte, keine Pixi-Objekte, und läuft deshalb im Worker wie im Haupt-Thread gleich. Der Graph fragt pro Frame die nächsten Schritte an und übernimmt die neuesten Positionen, sobald sie da sind (eine Float32Array, per Transfer statt Kopie). Der Worker läuft nie voraus: Ist ein Layout teuer, bewegen sich die Knoten langsamer, aber Verschieben, Zoomen und Hover bleiben flüssig. Antworten, die nach einer Änderung (neue Knoten, Layoutwechsel) ankommen, werden verworfen. Gezogene Knoten werden im Worker angepinnt. Ohne Worker (Unit-Tests, blockierte Worker) und wenn er ausfällt, läuft derselbe Kern im Haupt-Thread weiter.
+
+Gemessen mit einem Zufallsgraphen (Median der Frame-Zeit während das Layout läuft, Zoom 1): 1.000 Knoten 62 → 17 ms, 3.000 Knoten 49 → 30 ms, 6.000 Knoten 89 → 50 ms. Ein Simulationsschritt kostet bei 6.000 Knoten rund 58 ms, das fällt jetzt im Haupt-Thread ganz weg.
+
+Was übrig bleibt, ist Zeichnen: In der Gesamtansicht von 6.000 Knoten braucht Pixi etwa 54 ms pro Frame, die Kantenlinien 15 ms. Dagegen hilft kein Worker, sondern weniger Zeichenobjekte beim Herauszoomen (z. B. alle Knoten als ein Graphics-Objekt oder Sprites statt eines Containers je Knoten). Das wäre der nächste Schritt, falls Graphen dieser Größe zum Alltag werden.
 
 ### Sichern und Wiederherstellen ✅ erledigt
 

@@ -23,12 +23,9 @@ class Node extends Container {
   color: number;
   label: string;
 
-  // d3-force simulation fields
-  vx = 0;
-  vy = 0;
+  /** Pinned position for the force layout; null when free. */
   fx: number | null = null;
   fy: number | null = null;
-  index?: number;
 
   #circle = new Graphics();
   #caption: Text;
