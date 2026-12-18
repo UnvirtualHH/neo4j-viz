@@ -50,12 +50,19 @@ function resetState() {
   setIsConnected(false);
 }
 
-/** A session on the chosen database. Callers must close it. */
-export function openSession(): Session {
+/**
+ * A session on the chosen database. Callers must close it. `READ` sends
+ * the work to a reader in a cluster; the default allows writes.
+ */
+export function openSession(mode: "READ" | "WRITE" = "WRITE"): Session {
   const driver = driverInstance();
   if (!driver) throw new Error("Keine Verbindung zur Datenbank");
   const database = currentDatabase();
-  return driver.session(database ? { database } : {});
+  return driver.session({
+    ...(database ? { database } : {}),
+    defaultAccessMode:
+      mode === "READ" ? neo4j.session.READ : neo4j.session.WRITE,
+  });
 }
 
 /**

@@ -186,6 +186,18 @@ Umgesetzt:
 
 Offen / Ideen: Web Worker fürs Layout bei sehr großen Graphen.
 
+### Sichern und Wiederherstellen ✅ erledigt
+
+Ein Assistent in der unteren Leiste (Datenbank-Symbol mit Pfeil), drei Reiter:
+
+- **Sichern**: Daten und Schema in eine Datei, die ganze Datenbank oder nur Knoten mit bestimmten Labels (Beziehungen, wenn beide Enden dabei sind). Läuft über Bolt und damit überall, auch bei Community und Aura. Knoten und Beziehungen werden in einer Lesetransaktion Zeile für Zeile gestreamt und direkt in die Datei geschrieben (in Chrome/Edge per Speichern-Dialog direkt auf die Platte, sonst als Download), gzip übernimmt der Browser. Format: JSON Lines mit Kopf, Schema, Knoten, Beziehungen und einem Abschlusseintrag; Werte behalten ihren genauen Typ (`src/utils/backup/format.ts`).
+- **Wiederherstellen**: Die Datei wird erst ganz gelesen und geprüft (Inhalt, Vollständigkeit), dann entweder hinzugefügt oder alles ersetzt. Ersetzen löscht vorher Daten, Constraints und Indexe und verlangt den Datenbanknamen als Bestätigung; das Ziel steht mit Serveradresse da, damit keine Verwechslung passiert. Eingespielt wird in Paketen zu 1.000; jeder Knoten bekommt bis zum Ende ein Hilfslabel mit indexierter Hilfs-ID, damit die Beziehungen ihre Enden schnell finden. Constraints kommen vor den Daten, Indexe danach. Wird abgebrochen oder schlägt etwas fehl, lässt sich alles Eingespielte über das Hilfslabel wieder entfernen.
+- **Server-Backup**: Erzeugt die `neo4j-admin`-Befehle für ein echtes Backup, passend zu Installation (Docker Compose, Docker, Linux-Dienst, Zip/Tar, Aura), Edition (Community: Dump bei gestopptem Server; Enterprise: Online-Backup) und Terminal (Bash, PowerShell). Version und Edition liest die App aus der Datenbank.
+
+Geprüft: Sicherung der Entwicklungsdatenbank, Ersetzen in einer Wegwerf-Datenbank, Vergleich aller Knoten und Beziehungen Zeile für Zeile (identisch), Constraint, Bereichs-, Volltext- und Beziehungsindex kommen wieder, Abbruch nach 34.000 von 200.000 Knoten und Entfernen der Reste. Die erzeugten Docker-Befehle für Dump und Load (PowerShell) wurden an der Wegwerf-Datenbank wirklich ausgeführt. Browser-Tests decken Sichern nach Labels, Hinzufügen, die Befehle und (nur in der CI) Ersetzen ab.
+
+Bewusst nicht enthalten: Benutzer, Rollen und Einstellungen (liegen in der system-Datenbank), eine echte Momentaufnahme bei gleichzeitigem Schreiben (gibt Neo4j über Bolt nicht her), zeitgesteuerte Sicherungen (dafür ist eine Browser-App der falsche Ort; der Befehlsgenerator liefert die Befehle für einen Cronjob).
+
 ## 5. Risiken und offene Punkte
 
 - ~~**lucide-solid** deklariert als Peer-Dependency noch `solid-js ^1.4.7`.~~ Eingetreten: läuft nicht mit Solid 2, gelöst über eigene Icon-Komponente (siehe Phase 2). Wenn lucide-solid Solid 2 unterstützt, kann man zurückwechseln.

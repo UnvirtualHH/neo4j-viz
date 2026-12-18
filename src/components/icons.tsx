@@ -17,8 +17,10 @@ import {
   Circle as CircleNode,
   ClipboardCopy as ClipboardCopyNode,
   Clock as ClockNode,
+  DatabaseBackup as DatabaseBackupNode,
   Database as DatabaseNode,
   Divide as DivideNode,
+  Download as DownloadNode,
   EyeOff as EyeOffNode,
   FileImage as FileImageNode,
   Focus as FocusNode,
@@ -40,11 +42,13 @@ import {
   Settings as SettingsNode,
   Star as StarNode,
   Tags as TagsNode,
+  Terminal as TerminalNode,
   Timer as TimerNode,
   Trash2 as Trash2Node,
   Trash as TrashNode,
   TreeDeciduous as TreeDeciduousNode,
   Type as TypeNode,
+  Upload as UploadNode,
   User as UserNode,
   WandSparkles as WandSparklesNode,
   Workflow as WorkflowNode,
@@ -109,7 +113,9 @@ export const Circle = createIcon(CircleNode);
 export const ClipboardCopy = createIcon(ClipboardCopyNode);
 export const Clock = createIcon(ClockNode);
 export const Database = createIcon(DatabaseNode);
+export const DatabaseBackup = createIcon(DatabaseBackupNode);
 export const Divide = createIcon(DivideNode);
+export const Download = createIcon(DownloadNode);
 export const EyeOff = createIcon(EyeOffNode);
 export const FileImageIcon = createIcon(FileImageNode);
 export const Focus = createIcon(FocusNode);
@@ -130,11 +136,13 @@ export const Server = createIcon(ServerNode);
 export const SettingsIcon = createIcon(SettingsNode);
 export const Star = createIcon(StarNode);
 export const Tags = createIcon(TagsNode);
+export const Terminal = createIcon(TerminalNode);
 export const Timer = createIcon(TimerNode);
 export const Trash = createIcon(TrashNode);
 export const Trash2 = createIcon(Trash2Node);
 export const TreeDeciduous = createIcon(TreeDeciduousNode);
 export const Type = createIcon(TypeNode);
+export const Upload = createIcon(UploadNode);
 export const WandSparkles = createIcon(WandSparklesNode);
 export const User = createIcon(UserNode);
 export const Workflow = createIcon(WorkflowNode);

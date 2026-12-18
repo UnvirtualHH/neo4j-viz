@@ -32,6 +32,9 @@ the official [neo4j-driver](https://github.com/neo4j/neo4j-javascript-driver).
   a deleted node comes back with its properties and relationships
 - Query history and favorites, stored locally in the browser
 - Export as PNG or SVG
+- Backup and restore (see below): save a database, or only some labels,
+  to a file and load it back, on any edition and on Aura; plus the
+  matching `neo4j-admin` commands for a real server backup
 - German and English UI, light and dark theme
 
 ## Getting started
@@ -66,11 +69,34 @@ Connect via the database icon in the bottom bar. For sample data run
 | `pnpm db:seed:synthetic`      | Load a synthetic test graph (2,000 nodes; `scripts/synthetic.cypher` explains other sizes) |
 | `pnpm db:seed:labels`         | Load a small town with 200 nodes and 12 labels                                             |
 
+## Backup and restore
+
+The database button with the arrow in the bottom bar opens a wizard with
+three tabs:
+
+- **Back up** writes data and schema (constraints, indexes) to a file,
+  the whole database or only nodes with chosen labels. It works over the
+  normal connection, so also with Community Edition and Aura, where
+  `neo4j-admin backup` is not available. Files are JSON Lines, gzipped by
+  default; property values keep their exact type (integers, floats, dates
+  with time zones, points, durations, byte arrays). The format is
+  described in `src/utils/backup/format.ts`.
+- **Restore** checks a file first and shows what it holds, then either
+  adds it to the database or replaces everything (after typing the
+  database name). A restore that is cancelled or fails can be taken back:
+  until it finishes, everything it added carries a temporary label.
+- **Server backup** builds the `neo4j-admin` commands for a real backup
+  of your setup (Docker Compose, Docker, Linux service, zip/tar install,
+  Aura) and edition, for Bash or PowerShell, ready to copy.
+
+Not included in the file: users, roles and server settings. Neo4j offers
+no frozen snapshot over a connection, so back up while nobody writes.
+
 ## Browser tests
 
 `e2e/` holds Playwright tests that use the app the way a person does:
 running queries, the editor's hints and formatter, creating, linking,
-editing and deleting nodes, and undo. They need a running Neo4j:
+editing and deleting nodes, undo, and backup and restore. They need a running Neo4j:
 
 ```sh
 pnpm exec playwright install chromium   # once
@@ -81,7 +107,9 @@ pnpm e2e
 The tests create their own data (label `E2E`, names starting with
 `e2e `) and delete it afterwards; everything else in the database stays
 untouched. `NEO4J_URI`, `NEO4J_USER` and `NEO4J_PASSWORD` point them at
-another server. A running `pnpm dev` is reused. CI runs them against a
+another server. The test for "replace everything" empties the database and
+only runs with `E2E_ALLOW_WIPE=1`, as in CI; locally, point it at a
+throwaway database. A running `pnpm dev` is reused. CI runs them against a
 fresh Neo4j container on every pull request.
 
 ## Docker
