@@ -2,11 +2,15 @@ import neo4j from "neo4j-driver";
 import { describe, expect, it } from "vitest";
 import {
   buildPropertyPatch,
+  createNodeQuery,
+  createRelationshipQuery,
   interpolateQuery,
   isNeo4jNode,
   isNeo4jRelationship,
   mapRecords,
+  quoteName,
   type RecordLike,
+  splitLabels,
   toTableValue,
 } from "./cypher";
 
@@ -175,5 +179,29 @@ describe("toTableValue", () => {
   it("writes dates in ISO format, also inside lists", () => {
     const d = new neo4j.types.Date(2024, 5, 1);
     expect(toTableValue([d])).toEqual(["2024-05-01"]);
+  });
+});
+
+describe("creating nodes and relationships", () => {
+  it("quotes names so any text stays a name", () => {
+    expect(quoteName("Person")).toBe("`Person`");
+    expect(quoteName("Has Space")).toBe("`Has Space`");
+    expect(quoteName("x`) DETACH DELETE (n")).toBe("`x``) DETACH DELETE (n`");
+  });
+
+  it("splits label input", () => {
+    expect(splitLabels(" Person, Author ")).toEqual(["Person", "Author"]);
+    expect(splitLabels("Person:Author:Person")).toEqual(["Person", "Author"]);
+    expect(splitLabels(" , ")).toEqual([]);
+  });
+
+  it("builds the queries with values as parameters", () => {
+    expect(createNodeQuery(["City", "Port"])).toBe(
+      "CREATE (n:`City`:`Port`) SET n = $props RETURN n"
+    );
+    const rel = createRelationshipQuery("LIVES_IN");
+    expect(rel).toContain("CREATE (a)-[r:`LIVES_IN`]->(b)");
+    expect(rel).toContain("elementId(a) = $startId");
+    expect(rel).toContain("elementId(b) = $endId");
   });
 });

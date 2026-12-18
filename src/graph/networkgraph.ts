@@ -39,6 +39,13 @@ export type NetworkGraphEvents = {
   /** `shift`: Shift was held (expand in place instead of drilling in). */
   onNodeDoubleClick?: (node: Node, info: { shift: boolean }) => void;
   onEdgeClick?: (edge: Edge) => void;
+  /**
+   * The user drew a link from one node to another (Shift+drag, or a click
+   * on the target after `startLink`). `at`: where it ended, on screen.
+   */
+  onLink?: (from: Node, to: Node, at: PointData) => void;
+  /** Drawing a link started (true) or ended, finished or not (false). */
+  onLinking?: (active: boolean) => void;
   /** The user started dragging a node. */
   onDragStart?: (node: Node) => void;
   /** The layout has come to rest (simulation cooled down or animation done). */
@@ -115,10 +122,28 @@ class NetworkGraph extends Container {
   #suppressTap = false;
   #pendingClick: ReturnType<typeof setTimeout> | null = null;
 
+  /**
+   * A relationship being drawn: a line from `from` to the mouse, or to the
+   * node under it. `dragging`: started by Shift+drag and ends on release;
+   * otherwise it ends with a click on the target.
+   */
+  #link: {
+    from: Node;
+    target: Node | null;
+    pointer: PointData;
+    dragging: boolean;
+  } | null = null;
+  #linkLine = new Graphics();
+
   constructor(events: NetworkGraphEvents = {}) {
     super();
     this.#events = events;
-    this.addChild(this.#lines, this.#edgeLayer, this.#nodeLayer);
+    this.addChild(
+      this.#lines,
+      this.#edgeLayer,
+      this.#linkLine,
+      this.#nodeLayer
+    );
     this.eventMode = "static";
     this.on("globalpointermove", this.#onPointerMove, this);
 
@@ -230,6 +255,119 @@ class NetworkGraph extends Container {
       this.#runLayout(0.5);
     }
     return { nodes: fresh.length, rels };
+  }
+
+  /**
+   * Adds one node where the user asked for it (a new node). It stays
+   * pinned there; dragging moves it like any other.
+   */
+  addNodeAt(model: GraphNode, at: PointData) {
+    if (this.#nodes.has(model.id)) return;
+    this.#distinctColors([model]);
+    this.#addNode(model, at);
+    const node = this.#nodes.get(model.id);
+    if (node) {
+      node.fx = at.x;
+      node.fy = at.y;
+    }
+    this.#afterStructureChange();
+    this.#runLayout(0.2);
+  }
+
+  // ---------- drawing a link ----------
+
+  get linking() {
+    return this.#link !== null;
+  }
+
+  /** Starts a line from `from` that follows the mouse until a node is clicked. */
+  startLink(from: Node, options: { dragging?: boolean; at?: PointData } = {}) {
+    this.#link = {
+      from,
+      target: null,
+      pointer: options.at ?? { x: from.x, y: from.y },
+      dragging: options.dragging ?? false,
+    };
+    // No hover fading while drawing: every node may be the target.
+    this.#hovered = null;
+    this.#applyFocus();
+    this.#drawLink();
+    this.#events.onLinking?.(true);
+  }
+
+  cancelLink() {
+    if (!this.#link) return;
+    this.#link = null;
+    this.#linkLine.clear();
+    this.#applyFocus();
+    this.#events.onLinking?.(false);
+  }
+
+  #finishLink(target: Node | null, at: PointData) {
+    const from = this.#link?.from;
+    this.cancelLink();
+    if (from && target && target !== from && !target.destroyed) {
+      this.#events.onLink?.(from, target, at);
+    }
+  }
+
+  /** The node whose circle contains `point` (graph coordinates), topmost first. */
+  #nodeAt(point: PointData): Node | null {
+    const nodes = this.#nodeLayer.children as Node[];
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const node = nodes[i];
+      if (Math.hypot(point.x - node.x, point.y - node.y) <= node.radius + 4)
+        return node;
+    }
+    return null;
+  }
+
+  #drawLink() {
+    const g = this.#linkLine;
+    g.clear();
+    const link = this.#link;
+    if (!link) return;
+    const { from, target } = link;
+    const end = target ? { x: target.x, y: target.y } : link.pointer;
+    const angle = Math.atan2(end.y - from.y, end.x - from.x);
+    const start = {
+      x: from.x + Math.cos(angle) * from.radius,
+      y: from.y + Math.sin(angle) * from.radius,
+    };
+    const tip = target
+      ? {
+          x: end.x - Math.cos(angle) * (target.radius + 4),
+          y: end.y - Math.sin(angle) * (target.radius + 4),
+        }
+      : end;
+    const color = 0x3b82f6;
+    g.moveTo(start.x, start.y)
+      .lineTo(tip.x, tip.y)
+      .stroke({ color, width: 2.5, alpha: 0.9 });
+    // Arrow head, so the direction is clear while drawing.
+    const head = 11;
+    g.moveTo(tip.x, tip.y)
+      .lineTo(
+        tip.x - Math.cos(angle - 0.45) * head,
+        tip.y - Math.sin(angle - 0.45) * head
+      )
+      .lineTo(
+        tip.x - Math.cos(angle + 0.45) * head,
+        tip.y - Math.sin(angle + 0.45) * head
+      )
+      .closePath()
+      .fill({ color, alpha: 0.9 });
+    g.circle(from.x, from.y, from.radius + 4).stroke({
+      color,
+      width: 2,
+      alpha: 0.7,
+    });
+    if (target) {
+      g.circle(target.x, target.y, target.radius + 4).stroke({
+        color,
+        width: 3,
+      });
+    }
   }
 
   removeNode(id: string) {
@@ -459,6 +597,8 @@ class NetworkGraph extends Container {
    */
   update(deltaMS: number, view: Bounds | null = null) {
     this.#updateDetail();
+    // Nodes may still move under a link being drawn.
+    if (this.#link && this.#dirty) this.#drawLink();
     if (this.#tween) {
       this.#tween.elapsed += deltaMS;
       const t = Math.min(this.#tween.elapsed / TWEEN_MS, 1);
@@ -728,7 +868,10 @@ class NetworkGraph extends Container {
     node.on("pointerdown", (e) => this.#onNodeDown(node, e));
     node.on("pointerup", () => this.#endDrag());
     node.on("pointerupoutside", () => this.#endDrag());
-    node.on("pointertap", (e) => this.#onNodeTap(node, e.shiftKey));
+    // Only the main button clicks: a right click opens the context menu.
+    node.on("pointertap", (e) => {
+      if (e.button === 0) this.#onNodeTap(node, e.shiftKey);
+    });
     node.on("pointerover", () => this.#focus(node));
     node.on("pointerout", () => this.#focus(null));
     node.setTextResolution(this.#detail.resolution);
@@ -749,7 +892,9 @@ class NetworkGraph extends Container {
       this.#linesDirty = true;
     };
     edge.on("pointerdown", (e) => e.stopPropagation());
-    edge.on("pointertap", () => this.#events.onEdgeClick?.(edge));
+    edge.on("pointertap", (e) => {
+      if (e.button === 0) this.#events.onEdgeClick?.(edge);
+    });
     this.#edges.set(rel.id, edge);
     this.#edgeLayer.addChild(edge);
   }
@@ -760,14 +905,16 @@ class NetworkGraph extends Container {
    * selected item (if any) keeps that focus.
    */
   #focus(node: Node | null) {
-    if (this.#drag) return;
+    // While dragging or drawing a link, the picture stays as it is.
+    if (this.#drag || this.#link) return;
     this.#hovered = node;
     this.#applyFocus();
   }
 
   #applyFocus() {
     this.#linesDirty = true;
-    const item = this.#hovered ?? this.#selected;
+    // Drawing a link shows every node at full strength: any may be the target.
+    const item = this.#link ? null : (this.#hovered ?? this.#selected);
     if (!item) {
       for (const n of this.#nodes.values()) n.alpha = 1;
       for (const e of this.#edges.values()) e.alpha = 1;
@@ -793,6 +940,13 @@ class NetworkGraph extends Container {
   #onNodeDown(node: Node, e: FederatedPointerEvent) {
     // Keep the viewport from panning while a node is dragged.
     e.stopPropagation();
+    if (e.button !== 0) return;
+    // Shift+drag from a node draws a relationship instead of moving it.
+    if (e.shiftKey && !this.#link) {
+      this.startLink(node, { dragging: true, at: this.toLocal(e.global) });
+      this.#suppressTap = true;
+      return;
+    }
     const local = this.toLocal(e.global);
     this.#drag = {
       node,
@@ -804,6 +958,14 @@ class NetworkGraph extends Container {
   }
 
   #onPointerMove(e: FederatedPointerEvent) {
+    if (this.#link) {
+      const local = this.toLocal(e.global);
+      const over = this.#nodeAt(local);
+      this.#link.pointer = local;
+      this.#link.target = over === this.#link.from ? null : over;
+      this.#drawLink();
+      return;
+    }
     const drag = this.#drag;
     if (!drag) return;
     if (!drag.moved) {
@@ -833,6 +995,11 @@ class NetworkGraph extends Container {
   }
 
   #endDrag() {
+    if (this.#link?.dragging) {
+      const { target, pointer } = this.#link;
+      this.#finishLink(target, this.toGlobal(pointer));
+      return;
+    }
     const drag = this.#drag;
     if (!drag) return;
     this.#drag = null;
@@ -845,6 +1012,11 @@ class NetworkGraph extends Container {
   }
 
   #onNodeTap(node: Node, shift: boolean) {
+    // Drawing a link: the clicked node is the target.
+    if (this.#link && !this.#link.dragging) {
+      this.#finishLink(node, this.toGlobal(node.position));
+      return;
+    }
     if (this.#suppressTap) {
       this.#suppressTap = false;
       return;
@@ -862,6 +1034,7 @@ class NetworkGraph extends Container {
   }
 
   #clear() {
+    this.cancelLink();
     this.#tween = null;
     this.#simRunning = false;
     this.#drag = null;
