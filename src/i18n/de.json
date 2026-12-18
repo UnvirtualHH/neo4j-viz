@@ -20,7 +20,8 @@
     "nodes": "Knoten",
     "relations": "Verbindungen",
     "removeFromFavorites": "Aus Favoriten entfernen",
-    "addToFavorits": "Zu Favoriten hinzufügen"
+    "addToFavorits": "Zu Favoriten hinzufügen",
+    "runHint": "Ausführen (Strg+Enter)"
   },
   "errors": {
     "unkonwnError": "Unbekannter Fehler",

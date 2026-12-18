@@ -39,6 +39,8 @@ const CypherEditor: Component<{
   let inputRef!: HTMLTextAreaElement;
   let highlightRef!: HTMLDivElement;
   let lineNumberRef!: HTMLDivElement;
+  let mirrorRef!: HTMLDivElement;
+  let containerRef!: HTMLDivElement;
   let autocompleteRef: HTMLDivElement | undefined;
 
   const [query, setQuery] = createSignal("");
@@ -95,19 +97,54 @@ const CypherEditor: Component<{
       return;
     }
 
-    if (code.length > 3) {
-      autocomplete.updateSuggestions(code, cursor);
+    // Suggest only while a word is being typed (or right after ":" for a
+    // label). Otherwise Enter after a space or a line break would pick a
+    // suggestion instead of starting a new line.
+    const before = code.slice(0, cursor);
+    const word = before.match(/\w+$/)?.[0] ?? "";
+    if (word || before.endsWith(":")) {
+      autocomplete.updateSuggestions(code, cursor, word);
     } else {
       autocomplete.clearSuggestions();
     }
   };
 
+  /**
+   * Measures each line as it wraps (in a hidden copy of the text), gives
+   * every line number the height of its line and tells the layout how tall
+   * the text is, so the editor can grow with it.
+   */
   const updateLineNumbers = (code: string) => {
-    const lines = code.split("\n").length || 1;
-    lineNumberRef.innerHTML = Array.from(
-      { length: lines },
-      (_, i) => i + 1
-    ).join("<br>");
+    if (!mirrorRef) return;
+    const lines = code.split("\n");
+    // The textarea's own width, without a scrollbar, decides the wrapping.
+    mirrorRef.style.width = `${inputRef?.clientWidth || mirrorRef.parentElement?.clientWidth || 0}px`;
+    mirrorRef.replaceChildren(
+      ...lines.map((line) => {
+        const div = document.createElement("div");
+        // An empty line still takes one line of height.
+        div.textContent = line || "\u200b";
+        return div;
+      })
+    );
+    const heights = [...mirrorRef.children].map(
+      (child) => (child as HTMLElement).offsetHeight
+    );
+    lineNumberRef.replaceChildren(
+      ...heights.map((height, i) => {
+        const div = document.createElement("div");
+        div.textContent = String(i + 1);
+        div.style.height = `${height}px`;
+        return div;
+      })
+    );
+    const pad = Number.parseFloat(getComputedStyle(mirrorRef).paddingTop) || 0;
+    const text = heights.reduce((sum, height) => sum + height, 0);
+    // Text, padding above and below, and the 1px border on each side.
+    containerRef?.style.setProperty(
+      "--content-height",
+      `${text + pad * 2 + 2}px`
+    );
   };
 
   const syncScroll = () => {
@@ -222,6 +259,13 @@ const CypherEditor: Component<{
     }
   );
 
+  // Measures again whenever the editor box appears or changes size: a wider
+  // or narrower dialog wraps lines differently, and a box recreated after
+  // minimizing can only be measured once it is on the page.
+  const resize = new ResizeObserver(() => {
+    if (inputRef?.isConnected) updateLineNumbers(inputRef.value);
+  });
+
   onSettled(() => {
     syncHighlight();
     const handleClickOutside = (e: MouseEvent) => {
@@ -230,7 +274,10 @@ const CypherEditor: Component<{
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    return () => {
+      resize.disconnect();
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
   });
 
   return (
@@ -238,55 +285,21 @@ const CypherEditor: Component<{
       title={t("cypher_editor.title")}
       initialPosition={autoDockPosition("top-right", { width: 600 })}
       initialSize={{ width: 600, height: 240 }}
+      fitHeight
       closable={false}
       minimizable
       draggable
       resizable
       trayable
     >
-      <div class="editor-container relative">
-        <button
-          type="button"
-          class="absolute top-0 left-10 z-10 text-sm"
-          title={
-            isCurrentFavorite()
-              ? t("cypher_editor.removeFromFavorites")
-              : t("cypher_editor.addToFavorits")
-          }
-          onClick={toggleFavorite}
-        >
-          <Star
-            class={`w-5 h-5 transition ${
-              isCurrentFavorite()
-                ? "text-yellow-400 fill-yellow-400"
-                : "text-gray-300 hover:text-yellow-400"
-            }`}
-          />
-        </button>
-
-        <div class="quick-query-buttons absolute top-2 right-2 flex gap-2 z-10">
-          <button
-            type="button"
-            class="icon-btn"
-            title={t("cypher_editor.showAllNodes")}
-            onClick={() => runText("MATCH (n) RETURN n;")}
-          >
-            <Circle size={14} />
-          </button>
-          <button
-            type="button"
-            class="icon-btn"
-            title={t("cypher_editor.showAllNodesWithRelation")}
-            onClick={() =>
-              runText(
-                "MATCH (n) OPTIONAL MATCH (n)-[r]-(m) RETURN DISTINCT n, r, m;"
-              )
-            }
-          >
-            <Workflow size={14} />
-          </button>
-        </div>
-
+      <div
+        class="editor-container"
+        ref={(el) => {
+          if (containerRef) resize.unobserve(containerRef);
+          containerRef = el;
+          resize.observe(el);
+        }}
+      >
         <Show when={autocomplete.suggestions().length > 0}>
           <div ref={(el) => (autocompleteRef = el)}>
             <AutocompleteBox
@@ -298,6 +311,7 @@ const CypherEditor: Component<{
         </Show>
 
         <div class="line-numbers" ref={lineNumberRef}></div>
+        <div class="editor-mirror" ref={mirrorRef} aria-hidden="true" />
         <div class="highlight-layer" ref={highlightRef} aria-hidden="true" />
 
         <textarea
@@ -320,10 +334,85 @@ const CypherEditor: Component<{
           autocapitalize="off"
           autocomplete="off"
         />
+      </div>
+
+      <div class="editor-footer">
+        <button
+          type="button"
+          class="shrink-0"
+          title={
+            isCurrentFavorite()
+              ? t("cypher_editor.removeFromFavorites")
+              : t("cypher_editor.addToFavorits")
+          }
+          onClick={toggleFavorite}
+        >
+          <Star
+            class={`w-5 h-5 transition ${
+              isCurrentFavorite()
+                ? "text-yellow-400 fill-yellow-400"
+                : "text-gray-400 hover:text-yellow-400"
+            }`}
+          />
+        </button>
+
+        <div class="editor-status">
+          <Show when={stats()}>
+            {(s) => (
+              <>
+                <span
+                  class="flex items-center gap-1"
+                  title={t("cypher_editor.executionTime")}
+                >
+                  <Timer size={12} strokeWidth={1.0} />
+                  {s().time.toFixed(1)} ms
+                </span>
+                <span
+                  class="flex items-center gap-1"
+                  title={t("cypher_editor.nodes")}
+                >
+                  <Circle size={12} strokeWidth={1.0} />
+                  {s().nodes} {t("cypher_editor.nodes")}
+                </span>
+                <span
+                  class="flex items-center gap-1"
+                  title={t("cypher_editor.relations")}
+                >
+                  <Workflow size={12} strokeWidth={1.0} />
+                  {s().rels} {t("cypher_editor.relations")}
+                </span>
+              </>
+            )}
+          </Show>
+        </div>
+
+        <div class="quick-query-buttons ml-auto flex gap-2 shrink-0">
+          <button
+            type="button"
+            class="icon-btn"
+            title={t("cypher_editor.showAllNodes")}
+            onClick={() => runText("MATCH (n) RETURN n;")}
+          >
+            <Circle size={14} />
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            title={t("cypher_editor.showAllNodesWithRelation")}
+            onClick={() =>
+              runText(
+                "MATCH (n) OPTIONAL MATCH (n)-[r]-(m) RETURN DISTINCT n, r, m;"
+              )
+            }
+          >
+            <Workflow size={14} />
+          </button>
+        </div>
 
         <button
           type="button"
-          class="btn execute-btn floating-btn"
+          class="btn execute-btn shrink-0"
+          title={t("cypher_editor.runHint")}
           onClick={() => executeQuery(inputRef.value)}
           disabled={loading()}
         >
@@ -331,35 +420,6 @@ const CypherEditor: Component<{
             ? t("cypher_editor.executing")
             : t("cypher_editor.execute")}
         </button>
-
-        <Show when={stats()}>
-          {(s) => (
-            <div class="editor-status">
-              <div title={t("cypher_editor.executionTime")}>
-                <div class="flex items-center gap-1">
-                  <Timer size={12} strokeWidth={1.0} />
-                  <span>{s().time.toFixed(1)} ms</span>
-                </div>
-              </div>
-              <div title={t("cypher_editor.nodes")}>
-                <div class="flex items-center gap-1">
-                  <Circle size={12} strokeWidth={1.0} />
-                  <span>
-                    {s().nodes} {t("cypher_editor.nodes")}
-                  </span>
-                </div>
-              </div>
-              <div title={t("cypher_editor.relations")}>
-                <div class="flex items-center gap-1">
-                  <Workflow size={12} strokeWidth={1.0} />
-                  <span>
-                    {s().rels} {t("cypher_editor.relations")}
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-        </Show>
       </div>
       <Show when={error()}>{(msg) => <ErrorBanner message={msg()} />}</Show>
     </FloatingDialog>

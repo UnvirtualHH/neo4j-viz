@@ -24,7 +24,11 @@ export function useCypherAutocomplete(
   const [suggestions, setSuggestions] = createSignal<Suggestion[]>([]);
   const [selectedIndex, setSelectedIndex] = createSignal(0);
 
-  const updateSuggestions = (code: string, cursor: number) => {
+  /**
+   * `prefix` is the word being typed: only suggestions that continue it are
+   * offered, so a word typed in full leaves nothing for Enter to replace.
+   */
+  const updateSuggestions = (code: string, cursor: number, prefix = "") => {
     const currentSchema = schema();
     const support = cypherSupport();
     if (!code || cursor < 0 || !currentSchema || !support) {
@@ -36,10 +40,17 @@ export function useCypherAutocomplete(
       const rawItems = support.autocomplete(code, currentSchema, {
         caretPosition: cursor,
       });
-      const mappedItems = rawItems.map((item) => ({
-        label: item.label,
-        kind: CompletionKindMap[item.kind ?? -1] || "unknown",
-      }));
+      const typed = prefix.toLowerCase();
+      const mappedItems = rawItems
+        .map((item) => ({
+          label: item.label,
+          kind: CompletionKindMap[item.kind ?? -1] || "unknown",
+        }))
+        .filter((item) => {
+          if (!typed) return true;
+          const label = item.label.replace(/^[:`]+/, "").toLowerCase();
+          return label.startsWith(typed) && label !== typed;
+        });
       setSuggestions(mappedItems);
       setSelectedIndex(0);
     } catch (err) {

@@ -20,7 +20,8 @@
     "nodes": "Nodes",
     "relations": "Relations",
     "removeFromFavorites": "Remove from Favorites",
-    "addToFavorits": "Add to Favorites"
+    "addToFavorits": "Add to Favorites",
+    "runHint": "Run (Ctrl+Enter)"
   },
   "errors": {
     "unkonwnError": "Unknown Error",
