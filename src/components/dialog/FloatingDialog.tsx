@@ -141,6 +141,7 @@ const FloatingDialog: Component<FloatingDialogProps> = (props) => {
           "z-index": 2000,
         }}
       >
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: moving the dialog by dragging its title bar is a mouse-only extra; every control in it is a button */}
         <div class="floating-dialog-header" onMouseDown={onMouseDownHeader}>
           <span class="truncate">{props.title}</span>
           <div class="flex gap-1 items-center">
@@ -182,6 +183,7 @@ const FloatingDialog: Component<FloatingDialogProps> = (props) => {
 
         <Show when={!minimized()}>
           <div class="floating-dialog-body">{props.children}</div>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: resizing by dragging the corner is a mouse-only extra; the dialog fits its content on its own */}
           <div
             class="resize-handle"
             onMouseDown={onMouseDownResize}

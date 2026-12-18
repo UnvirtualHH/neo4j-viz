@@ -1,12 +1,15 @@
+import type { Application } from "pixi.js";
 import type { Component } from "solid-js";
 import { useAppContext } from "../../AppContext";
+import type NetworkGraph from "../../graph/networkgraph";
 import { exportGraphAsPNG, exportGraphAsSVG } from "../../utils/exportUtils";
 import { FileImageIcon, ImageIcon } from "../icons";
+import type { Minimap } from "./minimap";
 
 type ExportControlProps = {
-  getPixiApp?: () => any;
-  getGraph?: () => any;
-  getMinimap?: () => any;
+  getPixiApp?: () => Application | undefined;
+  getGraph?: () => NetworkGraph | undefined;
+  getMinimap?: () => Minimap | undefined;
 };
 
 const ExportControl: Component<ExportControlProps> = (props) => {
@@ -17,7 +20,7 @@ const ExportControl: Component<ExportControlProps> = (props) => {
     if (app?.renderer && app.stage) {
       // Off-screen parts are normally skipped; the image needs all of it.
       // The next frame culls again.
-      props.getGraph?.()?.showAll?.();
+      props.getGraph?.()?.showAll();
       exportGraphAsPNG(
         app.renderer,
         app.stage,

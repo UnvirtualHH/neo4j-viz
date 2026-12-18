@@ -27,18 +27,6 @@
   pointer-events: none;
 }
 
-/* Minimierter Zustand – Body fährt ein */
-.floating-dialog.minimized .floating-dialog-body {
-  opacity: 0;
-  max-height: 0;
-  padding: 0;
-  overflow: hidden;
-  transition:
-    opacity 200ms ease,
-    max-height 200ms ease,
-    padding 200ms ease;
-}
-
 /* Standard Body-Zustand */
 .floating-dialog-body {
   display: flex;
@@ -56,6 +44,18 @@
   box-shadow:
     rgba(50, 50, 93, 0.25) 0px 30px 60px -12px inset,
     rgba(0, 0, 0, 0.3) 0px 18px 36px -18px inset;
+}
+
+/* Minimierter Zustand – Body fährt ein */
+.floating-dialog.minimized .floating-dialog-body {
+  opacity: 0;
+  max-height: 0;
+  padding: 0;
+  overflow: hidden;
+  transition:
+    opacity 200ms ease,
+    max-height 200ms ease,
+    padding 200ms ease;
 }
 
 /* Header */

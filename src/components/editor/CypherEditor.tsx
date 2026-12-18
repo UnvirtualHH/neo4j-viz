@@ -33,7 +33,7 @@ import {
 import { highlightCypher, lintLayerHtml } from "../../utils/editor/highlight";
 import { autoDockPosition } from "../dialog/autoDockPosition";
 import FloatingDialog from "../dialog/FloatingDialog";
-import { Circle, Star, Timer, Workflow } from "../icons";
+import { Circle, Star, Timer, WandSparkles, Workflow } from "../icons";
 import AutocompleteBox from "./AutocompleteBox";
 import ErrorBanner from "./ErrorBanner";
 import "./CypherEditor.css";
@@ -305,6 +305,49 @@ const CypherEditor: Component<{
     }
   };
 
+  /** How many characters fit on a line of the editor, for the formatter. */
+  const editorColumns = () => {
+    const style = getComputedStyle(inputRef);
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) return 80;
+    context.font = style.font;
+    const charWidth = context.measureText("M").width || 10;
+    const width =
+      inputRef.clientWidth -
+      Number.parseFloat(style.paddingLeft) -
+      Number.parseFloat(style.paddingRight);
+    return Math.max(40, Math.min(120, Math.floor(width / charWidth)));
+  };
+
+  /**
+   * Rewrites the query in the Cypher style: keywords in capitals, one
+   * clause per line, long lines broken to fit the editor. Undo (Ctrl+Z)
+   * brings the old text back; the caret stays on the same token.
+   */
+  const formatCode = async () => {
+    const code = inputRef.value;
+    if (!code.trim()) return;
+    try {
+      const { formatQuery } = await import("../../utils/editor/cypherFormat");
+      // Typed on in the meantime: leave the new text alone.
+      if (inputRef.value !== code) return;
+      const { formattedQuery, newCursorPos } = formatQuery(code, {
+        maxColumn: editorColumns(),
+        cursorPosition: inputRef.selectionStart,
+      });
+      if (formattedQuery === code) return;
+      autocomplete.clearSuggestions();
+      suppressAutocomplete = true;
+      replaceRange(0, code.length, formattedQuery);
+      if (newCursorPos !== undefined) {
+        inputRef.setSelectionRange(newCursorPos, newCursorPos);
+      }
+    } catch (err) {
+      // Best effort: a query the formatter cannot read stays as it is.
+      console.warn("Formatting failed:", err);
+    }
+  };
+
   const insertAutocomplete = (text: string) => {
     const cursor = inputRef.selectionStart;
     const before = inputRef.value.slice(0, cursor);
@@ -355,6 +398,12 @@ const CypherEditor: Component<{
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
       executeQuery(inputRef.value);
+      return;
+    }
+    // Shift+Alt+F, as in VS Code. `code`, because Alt changes `key` on a Mac.
+    if (e.shiftKey && e.altKey && e.code === "KeyF") {
+      e.preventDefault();
+      void formatCode();
       return;
     }
 
@@ -545,6 +594,15 @@ const CypherEditor: Component<{
                 : "text-gray-400 hover:text-yellow-400"
             }`}
           />
+        </button>
+        <button
+          type="button"
+          class="shrink-0 text-gray-400 hover:text-blue-500 disabled:opacity-40 disabled:hover:text-gray-400"
+          title={t("cypher_editor.format")}
+          disabled={!query().trim()}
+          onClick={() => void formatCode()}
+        >
+          <WandSparkles class="w-5 h-5" />
         </button>
 
         <div class="editor-status">

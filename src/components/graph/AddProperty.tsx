@@ -48,7 +48,7 @@ const MENU_WIDTH = 200;
 
 type Props = {
   existingKeys: string[];
-  onAdd: (key: string, value: any) => void;
+  onAdd: (key: string, value: unknown) => void;
   onCancel: () => void;
 };
 

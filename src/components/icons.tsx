@@ -46,6 +46,7 @@ import {
   TreeDeciduous as TreeDeciduousNode,
   Type as TypeNode,
   User as UserNode,
+  WandSparkles as WandSparklesNode,
   Workflow as WorkflowNode,
   X as XNode,
   Zap as ZapNode,
@@ -134,6 +135,7 @@ export const Trash = createIcon(TrashNode);
 export const Trash2 = createIcon(Trash2Node);
 export const TreeDeciduous = createIcon(TreeDeciduousNode);
 export const Type = createIcon(TypeNode);
+export const WandSparkles = createIcon(WandSparklesNode);
 export const User = createIcon(UserNode);
 export const Workflow = createIcon(WorkflowNode);
 export const X = createIcon(XNode);

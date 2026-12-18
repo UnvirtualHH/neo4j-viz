@@ -13,9 +13,14 @@ type AutocompleteBoxProps = {
 
 const AutocompleteBox: Component<AutocompleteBoxProps> = (props) => {
   return (
-    <div class="autocomplete-box">
+    <div class="autocomplete-box" role="listbox">
       {props.suggestions.map((item, index) => (
+        // Picked with the mouse on mousedown (before the editor loses
+        // focus) or with Enter in the editor, which owns the keyboard.
         <div
+          role="option"
+          tabindex={-1}
+          aria-selected={index === props.selectedIndex ? "true" : "false"}
           class={`autocomplete-item ${
             index === props.selectedIndex ? "selected" : ""
           }`}

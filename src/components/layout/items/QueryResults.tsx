@@ -4,7 +4,7 @@ import { autoDockPosition } from "../../dialog/autoDockPosition";
 import FloatingDialog from "../../dialog/FloatingDialog";
 
 type QueryResultDialogProps = {
-  data: any[];
+  data: Record<string, unknown>[];
   columns: PropertyKey[];
   onClose: () => void;
   executionTimeMs?: number;
@@ -54,7 +54,7 @@ const QueryResultDialog: Component<QueryResultDialogProps> = (props) => {
                     <For each={props.columns}>
                       {(col) => (
                         <td class="p-2 border-b font-mono break-all">
-                          {formatCell(row[col])}
+                          {formatCell(row[String(col)])}
                         </td>
                       )}
                     </For>

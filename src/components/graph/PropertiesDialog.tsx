@@ -19,7 +19,7 @@ export type SaveChange = {
 };
 
 type PropertiesDialogProps = {
-  data: Record<string, any>;
+  data: Record<string, unknown>;
   /** Node labels, or the relationship type. */
   labels?: string[];
   /** For a relationship: captions of its start and end node. */

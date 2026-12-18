@@ -1,4 +1,5 @@
 import type { Container, Renderer } from "pixi.js";
+import type NetworkGraph from "../graph/networkgraph";
 import { graphTheme } from "../graph/style";
 
 /**
@@ -36,26 +37,20 @@ export function exportGraphAsPNG(
  * @param filename The download filename
  */
 export function exportGraphAsSVG(
-  graphContainer: any,
+  graph: NetworkGraph,
   emptyMessage: string,
   filename = "graph.svg"
 ) {
-  const nodes =
-    typeof graphContainer.getNodes === "function"
-      ? graphContainer.getNodes()
-      : [];
-  const edges =
-    typeof graphContainer.getEdges === "function"
-      ? graphContainer.getEdges()
-      : [];
+  const nodes = graph.getNodes();
+  const edges = graph.getEdges();
   if (!nodes.length) {
     alert(emptyMessage);
     return;
   }
 
   // Compute bounds with padding
-  const xs = nodes.map((n: any) => n.position.x);
-  const ys = nodes.map((n: any) => n.position.y);
+  const xs = nodes.map((n) => n.position.x);
+  const ys = nodes.map((n) => n.position.y);
   let minX = Math.min(...xs);
   let maxX = Math.max(...xs);
   let minY = Math.min(...ys);
@@ -79,19 +74,11 @@ export function exportGraphAsSVG(
   for (const edge of edges) {
     const start = edge.startNode.position;
     const end = edge.endNode.position;
-    const color = edge.color
-      ? `#${edge.color.toString(16).padStart(6, "0")}`
-      : "#bbb";
-    const thickness = edge.thickness ?? 2;
-    svg += `<line x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}" stroke="${color}" stroke-width="${thickness}" />\n`;
+    const color = `#${edge.color.toString(16).padStart(6, "0")}`;
+    svg += `<line x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}" stroke="${color}" stroke-width="2" />\n`;
 
-    // Edge label/caption
-    let labelValue = "";
-    if (edge.caption && edge.data && edge.data[edge.caption] != null) {
-      labelValue = String(edge.data[edge.caption]);
-    } else if (edge.label) {
-      labelValue = edge.label;
-    }
+    // The relationship type, as the graph shows it.
+    const labelValue = edge.label;
     if (labelValue) {
       const mx = (start.x + end.x) / 2;
       const my = (start.y + end.y) / 2;

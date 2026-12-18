@@ -19,7 +19,7 @@ export type Neo4jValueType =
   | "elementId"
   | "any";
 
-export function inferNeo4jType(value: any): Neo4jValueType {
+export function inferNeo4jType(value: unknown): Neo4jValueType {
   if (value === null) return "null";
   if (neo4j.isInt?.(value)) return "integer";
   if (neo4j.isDate?.(value)) return "date";
