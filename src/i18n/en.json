@@ -11,6 +11,13 @@
     "fit": "Fit to screen"
   },
   "cypher_editor": {
+    "lint": {
+      "at": "Line {{ line }}, column {{ column }}:",
+      "unexpected": "Unexpected “{{ token }}”",
+      "incomplete": "The query is not finished here.",
+      "more": "+{{ count }} more",
+      "goTo": "Go to this place"
+    },
     "title": "Cypher Editor",
     "execute": "Execute Query",
     "executing": "Executing...",
@@ -76,6 +83,7 @@
     "typePlaceholder": "New type"
   },
   "undo": {
+    "edit": "changes to “{{ name }}”",
     "button": "Undo",
     "nothing": "Nothing to undo",
     "done": "Undone: {{ what }}",
@@ -216,6 +224,7 @@
     "tree": "Tree layout"
   },
   "legend": {
+    "secondary": "{{ label }} only appears as an extra label. Colour and size follow the first label of a node.",
     "edit": "Change how {{ label }} looks",
     "color": "Color",
     "customColor": "Custom color",

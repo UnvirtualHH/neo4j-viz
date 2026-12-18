@@ -13,7 +13,12 @@
     "types": ["vite/client"],
     "noEmit": true,
     "isolatedModules": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "@cypher-internals/*": [
+        "./node_modules/@neo4j-cypher/language-support/dist/esm/project/language-support/src/*"
+      ]
+    }
   },
   "include": ["src"]
 }

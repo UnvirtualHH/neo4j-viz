@@ -1,3 +1,8 @@
+import type {
+  DbSchema as EditorSchema,
+  Neo4jFunction,
+  Neo4jProcedure,
+} from "@neo4j-cypher/language-support";
 import neo4j from "neo4j-driver";
 import {
   collectGraph,
@@ -155,6 +160,47 @@ export async function runCypherQuery(
 }
 
 // ========== Schema ==========
+
+type EditorMethods = Pick<EditorSchema, "functions" | "procedures">;
+
+/**
+ * The functions and procedures of the database, as the editor's Cypher
+ * support wants them: for parameter hints and to flag unknown names.
+ * The same list serves both Cypher versions the package knows.
+ */
+export async function getCypherMethods(): Promise<EditorMethods> {
+  const session = openSession();
+  try {
+    return await session.executeRead(async (tx) => {
+      const [fnResult, procResult] = await Promise.all([
+        tx.run(
+          "SHOW FUNCTIONS YIELD name, category, description, isBuiltIn, argumentDescription, returnDescription, signature, aggregating, isDeprecated"
+        ),
+        tx.run(
+          "SHOW PROCEDURES YIELD name, description, mode, worksOnSystem, argumentDescription, returnDescription, signature, admin, option"
+        ),
+      ]);
+      // Overloads (substring with and without length) share a name; the
+      // last one listed, usually the longest, wins.
+      const functions: Record<string, Neo4jFunction> = {};
+      for (const r of fnResult.records) {
+        const f = r.toObject() as Neo4jFunction;
+        functions[f.name] = f;
+      }
+      const procedures: Record<string, Neo4jProcedure> = {};
+      for (const r of procResult.records) {
+        const p = r.toObject() as Neo4jProcedure;
+        procedures[p.name] = p;
+      }
+      return {
+        functions: { "CYPHER 5": functions, "CYPHER 25": functions },
+        procedures: { "CYPHER 5": procedures, "CYPHER 25": procedures },
+      };
+    });
+  } finally {
+    await session.close();
+  }
+}
 
 export async function getFullSchema(): Promise<DbSchema> {
   const session = openSession();

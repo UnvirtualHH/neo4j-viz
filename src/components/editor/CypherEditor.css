@@ -41,6 +41,7 @@
 
 .editor-input,
 .highlight-layer,
+.lint-layer,
 .editor-mirror {
   position: absolute;
   left: 40px;
@@ -97,6 +98,130 @@
   z-index: 2;
   pointer-events: none;
   color: black;
+}
+
+/* Same text, invisible, only to draw wavy lines under problems. */
+.lint-layer {
+  z-index: 3;
+  pointer-events: none;
+  color: transparent;
+  scrollbar-width: none;
+}
+
+.lint-error,
+.lint-warning {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  text-decoration-skip-ink: none;
+}
+
+.lint-error {
+  text-decoration-color: #e11d48;
+}
+
+.lint-warning {
+  text-decoration-color: #d97706;
+}
+
+/* One line under the text: the call's parameters, or the first problem. */
+.editor-hint {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.editor-signature code {
+  font-family: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.editor-signature strong {
+  color: #2563eb;
+}
+
+.editor-hint-doc {
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.editor-problem {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+
+.editor-problem-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  align-self: center;
+}
+
+.editor-problem.error .editor-problem-dot {
+  background: #e11d48;
+}
+
+.editor-problem.warning .editor-problem-dot {
+  background: #d97706;
+}
+
+.editor-problem-where {
+  flex-shrink: 0;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.editor-problem-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-problem:hover .editor-problem-text {
+  text-decoration: underline;
+}
+
+.editor-problem-more {
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+.dark .editor-hint {
+  background: rgba(15, 23, 42, 0.6);
+  color: #cbd5e1;
+}
+
+.dark .editor-signature strong {
+  color: #93c5fd;
+}
+
+.dark .editor-hint-doc,
+.dark .editor-problem-where,
+.dark .editor-problem-more {
+  color: #94a3b8;
 }
 
 .keyword {

@@ -1,13 +1,19 @@
+import type { DbSchema, signatureHelp } from "@neo4j-cypher/language-support";
 import {
   type Component,
   createEffect,
   createMemo,
   createSignal,
+  For,
   onSettled,
   Show,
 } from "solid-js";
 import { useAppContext } from "../../AppContext";
-import { getFullSchema, runCypherQuery } from "../../service/cypher";
+import {
+  getCypherMethods,
+  getFullSchema,
+  runCypherQuery,
+} from "../../service/cypher";
 import { currentDatabase, isConnected } from "../../store/connection";
 import {
   addQueryToFavorites,
@@ -17,13 +23,14 @@ import {
 import { editorQuery } from "../../store/query";
 import { useSetting } from "../../store/settings";
 import type { CypherQueryResult } from "../../types/graphdata";
-import type { DbSchema } from "../../types/schema";
 import { useCypherAutocomplete } from "../../utils/editor/autocomplete";
+import type { LintMark } from "../../utils/editor/cypherLint";
 import {
+  cypherSupport,
   cypherSupportReady,
   loadCypherSupport,
 } from "../../utils/editor/cypherSupport";
-import { highlightCypher } from "../../utils/editor/highlight";
+import { highlightCypher, lintLayerHtml } from "../../utils/editor/highlight";
 import { autoDockPosition } from "../dialog/autoDockPosition";
 import FloatingDialog from "../dialog/FloatingDialog";
 import { Circle, Star, Timer, Workflow } from "../icons";
@@ -38,6 +45,7 @@ const CypherEditor: Component<{
 
   let inputRef!: HTMLTextAreaElement;
   let highlightRef!: HTMLDivElement;
+  let lintRef!: HTMLDivElement;
   let lineNumberRef!: HTMLDivElement;
   let mirrorRef!: HTMLDivElement;
   let containerRef!: HTMLDivElement;
@@ -47,6 +55,15 @@ const CypherEditor: Component<{
   const [error, setError] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [schema, setSchema] = createSignal<DbSchema | null>(null);
+  /** Problems found while typing, and the parameter hint at the caret. */
+  const [marks, setMarks] = createSignal<LintMark[]>([]);
+  const [signature, setSignature] = createSignal<{
+    label: string;
+    /** Where the active parameter is within `label`, if any. */
+    active?: [number, number];
+    parameterDoc?: string;
+    doc?: string;
+  } | null>(null);
   const [stats, setStats] = createSignal<{
     time: number;
     nodes: number;
@@ -70,8 +87,13 @@ const CypherEditor: Component<{
         setSchema(null);
         return;
       }
-      getFullSchema()
-        .then(setSchema)
+      // Functions and procedures add parameter hints and flag unknown
+      // names; without them (older Neo4j, missing rights) the rest works.
+      Promise.all([getFullSchema(), getCypherMethods().catch(() => ({}))])
+        .then(([base, methods]) => {
+          setSchema({ ...base, ...methods });
+          scheduleLint();
+        })
         .catch((err) => {
           console.error("Fehler beim Laden des Schemas:", err);
           setError(t("errors.connectionFailed"));
@@ -82,14 +104,118 @@ const CypherEditor: Component<{
   // Start fetching the parser right away; repaint once it has arrived.
   void loadCypherSupport();
   createEffect(cypherSupportReady, (isReady) => {
-    if (isReady && inputRef) syncHighlight();
+    if (isReady && inputRef) {
+      syncHighlight();
+      scheduleLint();
+    }
   });
+
+  // ---------- problems and parameter hints ----------
+
+  let lintTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Checks the query a moment after typing stops, not on every key. */
+  const scheduleLint = () => {
+    clearTimeout(lintTimer);
+    lintTimer = setTimeout(runLint, 400);
+  };
+
+  const runLint = () => {
+    const support = cypherSupport();
+    const code = inputRef?.value ?? currentText;
+    let found: LintMark[] = [];
+    if (support && code.trim()) {
+      try {
+        found = support.lintSyntax(code, schema() ?? {});
+      } catch (err) {
+        console.warn("Lint failed:", err);
+      }
+    }
+    setMarks(found);
+    // Painted from `found`: in Solid 2 `marks()` still has the old list here.
+    paintMarks(found);
+  };
+
+  const paintMarks = (list: readonly LintMark[] = marks()) => {
+    if (!lintRef) return;
+    lintRef.innerHTML = list.length
+      ? lintLayerHtml(inputRef?.value ?? currentText, list)
+      : "";
+  };
+
+  /** Errors before warnings: the line under the text shows the worst first. */
+  const shownMarks = createMemo(() =>
+    [...marks()].sort(
+      (a, b) =>
+        Number(a.severity !== "error") - Number(b.severity !== "error") ||
+        a.start - b.start
+    )
+  );
+
+  const markText = (mark: LintMark) =>
+    mark.code === "unexpected"
+      ? t("cypher_editor.lint.unexpected", { token: mark.token ?? "" })
+      : mark.code === "incomplete"
+        ? t("cypher_editor.lint.incomplete")
+        : (mark.message ?? "");
+
+  /** Puts the caret on a problem, for a click on its message. */
+  const goToMark = (mark: LintMark) => {
+    inputRef.focus();
+    inputRef.setSelectionRange(mark.start, Math.max(mark.start, mark.end));
+  };
+
+  /** The function or procedure call around the caret, with its parameters. */
+  const updateSignature = () => {
+    const support = cypherSupport();
+    const currentSchema = schema();
+    if (!support || !currentSchema?.functions || !inputRef) {
+      setSignature(null);
+      return;
+    }
+    let help: ReturnType<typeof signatureHelp>;
+    try {
+      help = support.signatureHelp(inputRef.value, currentSchema, {
+        caretPosition: inputRef.selectionStart,
+      });
+    } catch {
+      setSignature(null);
+      return;
+    }
+    const info = help.signatures[help.activeSignature ?? 0];
+    if (!info) {
+      setSignature(null);
+      return;
+    }
+    const param = info.parameters?.[help.activeParameter ?? 0];
+    const paramLabel = typeof param?.label === "string" ? param.label : "";
+    const open = info.label.indexOf("(");
+    const at = paramLabel ? info.label.indexOf(paramLabel, open) : -1;
+    const docText = (doc: unknown) =>
+      typeof doc === "string"
+        ? doc
+        : doc && typeof doc === "object" && "value" in doc
+          ? String((doc as { value: unknown }).value)
+          : undefined;
+    setSignature({
+      label: info.label,
+      active: at >= 0 ? [at, at + paramLabel.length] : undefined,
+      parameterDoc: docText(param?.documentation),
+      doc: docText(info.documentation),
+    });
+  };
 
   const syncHighlight = () => {
     const code = inputRef.value;
     const cursor = inputRef.selectionStart;
     highlightRef.innerHTML = highlightCypher(code);
     updateLineNumbers(code);
+    // Old marks would sit under the wrong characters until the next check.
+    if (marks().length) {
+      setMarks([]);
+      paintMarks([]);
+    }
+    scheduleLint();
+    updateSignature();
 
     if (!autocompleteSetting.get() || suppressAutocomplete) {
       suppressAutocomplete = false;
@@ -150,6 +276,8 @@ const CypherEditor: Component<{
   const syncScroll = () => {
     highlightRef.scrollTop = inputRef.scrollTop;
     highlightRef.scrollLeft = inputRef.scrollLeft;
+    lintRef.scrollTop = inputRef.scrollTop;
+    lintRef.scrollLeft = inputRef.scrollLeft;
     lineNumberRef.scrollTop = inputRef.scrollTop;
   };
 
@@ -313,6 +441,7 @@ const CypherEditor: Component<{
         <div class="line-numbers" ref={lineNumberRef}></div>
         <div class="editor-mirror" ref={mirrorRef} aria-hidden="true" />
         <div class="highlight-layer" ref={highlightRef} aria-hidden="true" />
+        <div class="lint-layer" ref={lintRef} aria-hidden="true" />
 
         <textarea
           class="editor-input"
@@ -321,6 +450,7 @@ const CypherEditor: Component<{
             el.value = currentText;
             highlightRef.innerHTML = highlightCypher(currentText);
             updateLineNumbers(currentText);
+            paintMarks();
           }}
           onInput={() => {
             currentText = inputRef.value;
@@ -328,6 +458,17 @@ const CypherEditor: Component<{
             syncHighlight();
           }}
           onKeyDown={handleKeyDown}
+          // Caret moved without typing: the parameter hint may change.
+          onKeyUp={(e) => {
+            if (
+              e.key.startsWith("Arrow") ||
+              e.key === "Home" ||
+              e.key === "End"
+            )
+              updateSignature();
+          }}
+          onClick={updateSignature}
+          onBlur={() => setSignature(null)}
           onScroll={syncScroll}
           // Solid 2 drops `false` attributes, so the value must be a string.
           spellcheck="false"
@@ -335,6 +476,56 @@ const CypherEditor: Component<{
           autocomplete="off"
         />
       </div>
+
+      <Show when={signature()}>
+        {(sig) => (
+          <div class="editor-hint editor-signature">
+            <code>
+              <Show when={sig().active} fallback={sig().label}>
+                {(range) => (
+                  <>
+                    {sig().label.slice(0, range()[0])}
+                    <strong>{sig().label.slice(range()[0], range()[1])}</strong>
+                    {sig().label.slice(range()[1])}
+                  </>
+                )}
+              </Show>
+            </code>
+            <Show when={sig().parameterDoc ?? sig().doc}>
+              {(doc) => <span class="editor-hint-doc">{doc()}</span>}
+            </Show>
+          </div>
+        )}
+      </Show>
+
+      <Show when={!signature() && marks().length > 0}>
+        <div class="editor-hint editor-problems">
+          <For each={shownMarks().slice(0, 1)}>
+            {(mark) => (
+              <button
+                type="button"
+                class={`editor-problem ${mark.severity}`}
+                title={`${markText(mark)}\n${t("cypher_editor.lint.goTo")}`}
+                onClick={() => goToMark(mark)}
+              >
+                <span class="editor-problem-dot" />
+                <span class="editor-problem-where">
+                  {t("cypher_editor.lint.at", {
+                    line: mark.line,
+                    column: mark.column,
+                  })}
+                </span>
+                <span class="editor-problem-text">{markText(mark)}</span>
+              </button>
+            )}
+          </For>
+          <Show when={marks().length > 1}>
+            <span class="editor-problem-more">
+              {t("cypher_editor.lint.more", { count: marks().length - 1 })}
+            </span>
+          </Show>
+        </div>
+      </Show>
 
       <div class="editor-footer">
         <button

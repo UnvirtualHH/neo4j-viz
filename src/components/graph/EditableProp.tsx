@@ -52,10 +52,10 @@ export function displayValue(value: unknown): string {
 
 /**
  * One property: type icon and key on the left, the value on the right,
- * wrapped rather than cut off. Text, numbers, dates, times, durations and
- * points are edited in place (Enter keeps, Escape reverts), with a date or
- * time picker where the browser has one; booleans with a checkbox. Lists
- * and maps are shown only.
+ * wrapped rather than cut off. Text, numbers, dates, times, durations,
+ * points and lists of simple values are edited in place (Enter keeps,
+ * Escape reverts), with a date or time picker where the browser has one;
+ * booleans with a checkbox. Anything else is shown only.
  *
  * Rows sit in the list's grid (subgrid), so all keys share one column
  * exactly as wide as the longest key.
@@ -68,7 +68,7 @@ const EditableProp: Component<EditablePropProps> = (props) => {
 
   const value = createMemo(() => toTableValue(props.value));
   const kind = createMemo(() => typeof value());
-  /** Date, time, duration or point: edited as text in a fixed form. */
+  /** Date, time, duration, point or list: edited as text in a fixed form. */
   const structured = createMemo(() => editableText(props.value));
   const editable = () =>
     kind() === "string" || kind() === "number" || structured() !== null;

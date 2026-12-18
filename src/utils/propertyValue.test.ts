@@ -150,3 +150,42 @@ describe("editing stored dates, times and points", () => {
     expect(reparseLike(new T.Duration(0, 1, 0, 0), "1 day").ok).toBe(false);
   });
 });
+
+describe("editing lists", () => {
+  it("shows a list as comma-separated text, JSON if items have commas", () => {
+    expect(editableText([neo4j.int(1), neo4j.int(2)])).toBe("1, 2");
+    expect(editableText(["rock", "pop"])).toBe("rock, pop");
+    expect(editableText(["Berlin, DE", "Rom"])).toBe('["Berlin, DE","Rom"]');
+    expect(editableText([])).toBe("");
+    expect(editableText([new neo4j.types.Date(2024, 1, 1)])).toBeNull();
+  });
+
+  it("keeps the type of the items", () => {
+    const ints = reparseLike([neo4j.int(1)], "4, 5, 6");
+    expect(
+      ints.ok && (ints.value as unknown[]).every((n) => neo4j.isInt(n))
+    ).toBe(true);
+
+    // Text that looks like numbers stays text.
+    const words = reparseLike(["a"], "1, 2");
+    expect(words.ok && words.value).toEqual(["1", "2"]);
+
+    const floats = reparseLike([1.5], "2, 3.25");
+    expect(floats.ok && floats.value).toEqual([2, 3.25]);
+
+    const flags = reparseLike([true], "false, true");
+    expect(flags.ok && flags.value).toEqual([false, true]);
+  });
+
+  it("drops empty items and accepts JSON", () => {
+    const trailing = reparseLike(["a"], "x, y, ");
+    expect(trailing.ok && trailing.value).toEqual(["x", "y"]);
+    const json = reparseLike(["a"], '["Berlin, DE", "Rom"]');
+    expect(json.ok && json.value).toEqual(["Berlin, DE", "Rom"]);
+  });
+
+  it("rejects items of another type", () => {
+    expect(reparseLike([neo4j.int(1)], "1, zwei").ok).toBe(false);
+    expect(reparseLike([true], "ja").ok).toBe(false);
+  });
+});
