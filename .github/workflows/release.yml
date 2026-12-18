@@ -7,8 +7,9 @@ name: Release
 #
 # - Docker image on ghcr.io/<owner>/neo4j-viz (0.3.0, 0.3, latest)
 # - the app on GitHub Pages
-# - a GitHub release with the notes from CHANGELOG.md and the built app
-#   as a zip, to host anywhere
+# - a GitHub release with the notes from CHANGELOG.md, the desktop apps
+#   (Windows installer, macOS dmg, Linux AppImage and deb) and the built
+#   web app as a zip, to host anywhere
 #
 # The tag must match the version in package.json. Tags with a suffix
 # (v0.4.0-rc.1) are prereleases: no `latest` image, no Pages update.
@@ -105,6 +106,10 @@ jobs:
           name: app-zip
           path: neo4j-viz-*.zip
 
+  desktop:
+    needs: [checks, version]
+    uses: ./.github/workflows/desktop.yml
+
   pages:
     needs: [build, version]
     if: needs.version.outputs.prerelease == 'false'
@@ -120,7 +125,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   release:
-    needs: [image, build, version]
+    needs: [image, build, desktop, version]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -129,6 +134,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: app-zip
+          path: assets
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: assets
+          merge-multiple: true
       - name: Notes from CHANGELOG.md
         run: node scripts/changelog-section.mjs "${{ needs.version.outputs.version }}" > notes.md
       - name: Create the release
@@ -137,6 +148,6 @@ jobs:
         run: |
           flags=""
           if [ "${{ needs.version.outputs.prerelease }}" = "true" ]; then flags="--prerelease"; fi
-          gh release create "$GITHUB_REF_NAME" neo4j-viz-*.zip \
+          gh release create "$GITHUB_REF_NAME" assets/* \
             --title "neo4j-viz ${{ needs.version.outputs.version }}" \
             --notes-file notes.md $flags
