@@ -218,7 +218,8 @@
     "connections": "Verbindungen",
     "schema": "Schema",
     "history": "Verlauf",
-    "settings": "Einstellungen"
+    "settings": "Einstellungen",
+    "backup": "Sichern & Wiederherstellen"
   },
   "layout": {
     "force": "Force-Layout",
@@ -239,5 +240,145 @@
     "caption": "Beschriftung",
     "captionAuto": "Automatisch",
     "captionLabel": "Label-Name"
+  },
+  "backup": {
+    "title": "Sichern & Wiederherstellen",
+    "close": "Schließen",
+    "notConnected": "Bitte zuerst mit einer Datenbank verbinden.",
+    "tabs": {
+      "export": "Sichern",
+      "import": "Wiederherstellen",
+      "commands": "Server-Backup"
+    },
+    "cancel": "Abbrechen",
+    "counts": "{{ nodes }} Knoten, {{ relationships }} Beziehungen",
+    "counting": "Zähle …",
+    "export": {
+      "intro": "Speichert Daten und Schema (Constraints, Indexe) der Datenbank „{{ database }}“ in einer Datei. Das läuft über die normale Verbindung, also auch mit der Community Edition und mit Aura.",
+      "scope": "Umfang",
+      "scopeAll": "Ganze Datenbank",
+      "scopeLabels": "Nur Knoten mit bestimmten Labels",
+      "scopeLabelsHint": "Beziehungen kommen mit, wenn beide Enden dabei sind.",
+      "noLabels": "Bitte mindestens ein Label wählen.",
+      "gzip": "Komprimieren (gzip, meist zehnmal kleiner)",
+      "notIncluded": "Nicht enthalten: Benutzer, Rollen und Server-Einstellungen.",
+      "consistency": "Am besten sichern, während niemand schreibt: Neo4j liefert über eine Verbindung keine eingefrorene Momentaufnahme.",
+      "start": "Sicherung starten",
+      "phase": {
+        "schema": "Schema lesen",
+        "nodes": "Knoten sichern",
+        "relationships": "Beziehungen sichern"
+      },
+      "done": "Gesichert: {{ nodes }} Knoten, {{ relationships }} Beziehungen, {{ schema }} Schema-Einträge.",
+      "savedAs": "Gespeichert als {{ file }}.",
+      "downloaded": "Heruntergeladen als {{ file }}.",
+      "failed": "Die Sicherung ist fehlgeschlagen: {{ message }}",
+      "unsupported": "Die Eigenschaft „{{ key }}“ hat einen Typ, den die Sicherung noch nicht kennt.",
+      "cancelled": "Abgebrochen. Die Datei ist unvollständig und kann gelöscht werden.",
+      "again": "Neue Sicherung"
+    },
+    "import": {
+      "intro": "Spielt eine Sicherungsdatei dieser App in die Datenbank „{{ database }}“ ein.",
+      "choose": "Sicherungsdatei wählen",
+      "other": "Andere Datei",
+      "reading": "Datei wird geprüft …",
+      "invalid": "Das ist keine gültige Sicherung: {{ message }}",
+      "incomplete": "Die Datei ist unvollständig, das Ende fehlt. Einspielen geht trotzdem, es fehlt dann aber ein Teil.",
+      "file": "Datei",
+      "from": "Gesichert am {{ date }} aus „{{ database }}“ ({{ server }})",
+      "fromUnknown": "unbekannt",
+      "scopeLabels": "Nur Knoten mit den Labels: {{ labels }}",
+      "contents": "{{ nodes }} Knoten, {{ relationships }} Beziehungen, {{ schema }} Schema-Einträge",
+      "labels": "Labels",
+      "types": "Beziehungstypen",
+      "targetTitle": "Ziel",
+      "target": "„{{ database }}“ auf {{ server }}, zurzeit {{ counts }}",
+      "modeAdd": "Hinzufügen",
+      "modeAddHint": "Legt alles aus der Datei zusätzlich an. Was schon da ist, bleibt; doppelte Einträge sind möglich.",
+      "modeReplace": "Alles ersetzen",
+      "modeReplaceHint": "Löscht vorher alle Daten, Constraints und Indexe dieser Datenbank. Das lässt sich nicht rückgängig machen.",
+      "backupFirst": "Erst den aktuellen Stand sichern",
+      "confirm": "Zur Bestätigung den Namen der Datenbank eingeben: {{ database }}",
+      "start": "Wiederherstellen",
+      "leftovers": "In der Datenbank liegen noch {{ count }} Knoten einer Wiederherstellung, die nicht fertig wurde.",
+      "removeLeftovers": "Diese Reste entfernen",
+      "removing": "Wird entfernt …",
+      "removed": "Entfernt: Was die abgebrochene Wiederherstellung eingespielt hatte, ist wieder weg.",
+      "phase": {
+        "clearing": "Datenbank leeren",
+        "preparing": "Vorbereiten",
+        "nodes": "Knoten einspielen",
+        "relationships": "Beziehungen einspielen",
+        "finishing": "Aufräumen",
+        "indexes": "Indexe anlegen"
+      },
+      "done": "Wiederhergestellt: {{ nodes }} Knoten, {{ relationships }} Beziehungen.",
+      "missingEnds": "{{ count }} Beziehungen ausgelassen, weil ein Endknoten nicht in der Datei ist.",
+      "schemaDone": "Schema: {{ created }} angelegt, {{ skipped }} schon vorhanden.",
+      "schemaFailed": "Nicht angelegt: {{ name }}: {{ message }}",
+      "failed": "Die Wiederherstellung ist fehlgeschlagen: {{ message }}",
+      "cancelled": "Die Wiederherstellung wurde abgebrochen.",
+      "partial": "Was bis dahin eingespielt wurde, ist markiert und lässt sich wieder entfernen.",
+      "undoPartial": "Eingespieltes entfernen",
+      "showGraph": "Abfrage für den ganzen Graphen in den Editor"
+    },
+    "commands": {
+      "intro": "Ein echtes Backup braucht Zugriff auf den Server, denn neo4j-admin arbeitet mit den Datenbankdateien. Diese Befehle passen zu deiner Installation: kopieren und im Terminal ausführen.",
+      "detected": "Erkannt: Neo4j {{ version }}, {{ edition }} Edition",
+      "setup": "Installation",
+      "setups": {
+        "compose": "Docker Compose",
+        "docker": "Docker-Container",
+        "service": "Linux-Dienst (apt, yum)",
+        "archive": "Zip- oder Tar-Installation",
+        "aura": "Neo4j Aura"
+      },
+      "shell": "Terminal",
+      "shells": {
+        "bash": "Bash (Linux, macOS)",
+        "powershell": "PowerShell (Windows)"
+      },
+      "edition": "Edition",
+      "editions": {
+        "community": "Community",
+        "enterprise": "Enterprise"
+      },
+      "serviceCompose": "Dienst in docker-compose.yml",
+      "serviceDocker": "Name des Containers",
+      "database": "Datenbank",
+      "folder": "Ordner für Backups",
+      "stamp": "Unterordner dieser Sicherung",
+      "backupTitle": "Sichern",
+      "restoreTitle": "Wiederherstellen",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "cypher": "Cypher, in der App mit der Datenbank „system“ oder in Neo4j Browser",
+      "steps": {
+        "stop": "Neo4j anhalten",
+        "start": "Neo4j wieder starten",
+        "mkdir": "Ordner {{ folder }} anlegen",
+        "dump": "Datenbank „{{ database }}“ in eine Dump-Datei schreiben",
+        "load": "Dump aus {{ folder }} in „{{ database }}“ laden; das überschreibt sie",
+        "mountCompose": "Einmalig: den Ordner {{ folder }} beim Neo4j-Dienst in docker-compose.yml einbinden, danach docker compose up -d",
+        "mountDocker": "Einmalig: den Container mit dem Ordner {{ folder }} starten, dazu docker run um diese Angabe ergänzen",
+        "backup": "Online-Backup von „{{ database }}“, Neo4j läuft dabei weiter",
+        "stopDatabase": "Datenbank anhalten",
+        "restore": "Backup aus {{ folder }} einspielen",
+        "startDatabase": "Datenbank wieder starten",
+        "auraSnapshot": "In der Aura-Konsole (console.neo4j.io) die Instanz öffnen und unter „Backup & restore“ einen Snapshot anlegen. Aura legt außerdem täglich selbst einen an.",
+        "auraDownload": "Beim Snapshot „Export“ wählen: Aura stellt eine Dump-Datei zum Herunterladen bereit.",
+        "auraRestore": "Zurückspielen: beim gewünschten Snapshot „Restore“ wählen.",
+        "auraUpload": "Oder einen eigenen Dump aus {{ folder }} hochladen. Das braucht neo4j-admin auf deinem Rechner und fragt nach dem Passwort."
+      },
+      "notes": {
+        "offline": "Die Community Edition sichert nur, wenn der Server gestoppt ist. Neo4j ist so lange nicht erreichbar.",
+        "online": "Enterprise sichert im laufenden Betrieb. Zum Einspielen wird nur die eine Datenbank angehalten.",
+        "system": "Benutzer und Rollen liegen in der Datenbank „system“. Wer sie mitsichern will, wiederholt das für „system“.",
+        "permissions": "Linux: Im Container schreibt der Benutzer neo4j (UID 7474). Ist der Ordner für ihn nicht beschreibbar, vorher sudo chown 7474:7474 auf den Ordner anwenden.",
+        "desktop": "NEO4J_HOME ist der Installationsordner. Neo4j Desktop hat für Dump und Load eigene Menüpunkte.",
+        "aura": "Aura verwaltet Backups selbst. neo4j-admin braucht es nur, um einen eigenen Dump hochzuladen.",
+        "version4": "Neo4j 4 nutzt eine andere Syntax (neo4j-admin dump --database=…). Dafür bitte die Doku zu Version 4.4 nehmen."
+      }
+    }
   }
 }

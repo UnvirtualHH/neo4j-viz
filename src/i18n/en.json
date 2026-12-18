@@ -218,7 +218,8 @@
     "connections": "Connections",
     "schema": "Schema",
     "history": "History",
-    "settings": "Settings"
+    "settings": "Settings",
+    "backup": "Backup & restore"
   },
   "layout": {
     "force": "Force layout",
@@ -239,5 +240,145 @@
     "caption": "Caption",
     "captionAuto": "Automatic",
     "captionLabel": "Label name"
+  },
+  "backup": {
+    "title": "Backup & restore",
+    "close": "Close",
+    "notConnected": "Please connect to a database first.",
+    "tabs": {
+      "export": "Back up",
+      "import": "Restore",
+      "commands": "Server backup"
+    },
+    "cancel": "Cancel",
+    "counts": "{{ nodes }} nodes, {{ relationships }} relationships",
+    "counting": "Counting …",
+    "export": {
+      "intro": "Saves the data and schema (constraints, indexes) of the database “{{ database }}” to a file. It works over the normal connection, so also with Community Edition and Aura.",
+      "scope": "Scope",
+      "scopeAll": "Whole database",
+      "scopeLabels": "Only nodes with certain labels",
+      "scopeLabelsHint": "Relationships are included when both ends are.",
+      "noLabels": "Please pick at least one label.",
+      "gzip": "Compress (gzip, usually ten times smaller)",
+      "notIncluded": "Not included: users, roles and server settings.",
+      "consistency": "Best done while nobody writes: over a connection, Neo4j does not offer a frozen snapshot.",
+      "start": "Start backup",
+      "phase": {
+        "schema": "Reading schema",
+        "nodes": "Saving nodes",
+        "relationships": "Saving relationships"
+      },
+      "done": "Saved: {{ nodes }} nodes, {{ relationships }} relationships, {{ schema }} schema entries.",
+      "savedAs": "Saved as {{ file }}.",
+      "downloaded": "Downloaded as {{ file }}.",
+      "failed": "The backup failed: {{ message }}",
+      "unsupported": "The property “{{ key }}” has a type the backup does not know yet.",
+      "cancelled": "Cancelled. The file is incomplete and can be deleted.",
+      "again": "New backup"
+    },
+    "import": {
+      "intro": "Loads a backup file of this app into the database “{{ database }}”.",
+      "choose": "Choose backup file",
+      "other": "Other file",
+      "reading": "Checking the file …",
+      "invalid": "This is not a valid backup: {{ message }}",
+      "incomplete": "The file is incomplete, its end is missing. It can still be loaded, but part of it will be missing.",
+      "file": "File",
+      "from": "Saved on {{ date }} from “{{ database }}” ({{ server }})",
+      "fromUnknown": "unknown",
+      "scopeLabels": "Only nodes with the labels: {{ labels }}",
+      "contents": "{{ nodes }} nodes, {{ relationships }} relationships, {{ schema }} schema entries",
+      "labels": "Labels",
+      "types": "Relationship types",
+      "targetTitle": "Target",
+      "target": "“{{ database }}” on {{ server }}, currently {{ counts }}",
+      "modeAdd": "Add",
+      "modeAddHint": "Creates everything from the file in addition. What is there stays; duplicates are possible.",
+      "modeReplace": "Replace everything",
+      "modeReplaceHint": "First deletes all data, constraints and indexes of this database. This cannot be undone.",
+      "backupFirst": "Back up the current state first",
+      "confirm": "To confirm, type the name of the database: {{ database }}",
+      "start": "Restore",
+      "leftovers": "The database still holds {{ count }} nodes of a restore that did not finish.",
+      "removeLeftovers": "Remove these leftovers",
+      "removing": "Removing …",
+      "removed": "Removed: what the unfinished restore had loaded is gone again.",
+      "phase": {
+        "clearing": "Emptying the database",
+        "preparing": "Preparing",
+        "nodes": "Loading nodes",
+        "relationships": "Loading relationships",
+        "finishing": "Cleaning up",
+        "indexes": "Creating indexes"
+      },
+      "done": "Restored: {{ nodes }} nodes, {{ relationships }} relationships.",
+      "missingEnds": "{{ count }} relationships left out because an end node is not in the file.",
+      "schemaDone": "Schema: {{ created }} created, {{ skipped }} already there.",
+      "schemaFailed": "Not created: {{ name }}: {{ message }}",
+      "failed": "The restore failed: {{ message }}",
+      "cancelled": "The restore was cancelled.",
+      "partial": "What was loaded until then is marked and can be removed again.",
+      "undoPartial": "Remove what was loaded",
+      "showGraph": "Put a query for the whole graph into the editor"
+    },
+    "commands": {
+      "intro": "A real backup needs access to the server, because neo4j-admin works on the database files. These commands fit your installation: copy them and run them in a terminal.",
+      "detected": "Detected: Neo4j {{ version }}, {{ edition }} Edition",
+      "setup": "Installation",
+      "setups": {
+        "compose": "Docker Compose",
+        "docker": "Docker container",
+        "service": "Linux service (apt, yum)",
+        "archive": "Zip or tar installation",
+        "aura": "Neo4j Aura"
+      },
+      "shell": "Terminal",
+      "shells": {
+        "bash": "Bash (Linux, macOS)",
+        "powershell": "PowerShell (Windows)"
+      },
+      "edition": "Edition",
+      "editions": {
+        "community": "Community",
+        "enterprise": "Enterprise"
+      },
+      "serviceCompose": "Service in docker-compose.yml",
+      "serviceDocker": "Container name",
+      "database": "Database",
+      "folder": "Folder for backups",
+      "stamp": "Subfolder of this backup",
+      "backupTitle": "Back up",
+      "restoreTitle": "Restore",
+      "copy": "Copy",
+      "copied": "Copied",
+      "cypher": "Cypher, in the app with the “system” database or in Neo4j Browser",
+      "steps": {
+        "stop": "Stop Neo4j",
+        "start": "Start Neo4j again",
+        "mkdir": "Create the folder {{ folder }}",
+        "dump": "Write the database “{{ database }}” to a dump file",
+        "load": "Load the dump from {{ folder }} into “{{ database }}”; this overwrites it",
+        "mountCompose": "Once: mount the folder {{ folder }} for the Neo4j service in docker-compose.yml, then docker compose up -d",
+        "mountDocker": "Once: start the container with the folder {{ folder }}, adding this to docker run",
+        "backup": "Online backup of “{{ database }}”, Neo4j keeps running",
+        "stopDatabase": "Stop the database",
+        "restore": "Restore the backup from {{ folder }}",
+        "startDatabase": "Start the database again",
+        "auraSnapshot": "In the Aura console (console.neo4j.io), open the instance and take a snapshot under “Backup & restore”. Aura also takes one every day by itself.",
+        "auraDownload": "Choose “Export” on the snapshot: Aura offers a dump file to download.",
+        "auraRestore": "To go back, choose “Restore” on the snapshot you want.",
+        "auraUpload": "Or upload a dump of your own from {{ folder }}. This needs neo4j-admin on your machine and asks for the password."
+      },
+      "notes": {
+        "offline": "Community Edition backs up only while the server is stopped. Neo4j is unavailable meanwhile.",
+        "online": "Enterprise backs up while running. Restoring stops only the one database.",
+        "system": "Users and roles live in the “system” database. To keep them too, repeat this for “system”.",
+        "permissions": "Linux: inside the container the user neo4j (UID 7474) writes. If it cannot write to the folder, run sudo chown 7474:7474 on it first.",
+        "desktop": "NEO4J_HOME is the installation folder. Neo4j Desktop has its own menu entries for dump and load.",
+        "aura": "Aura manages backups itself. neo4j-admin is only needed to upload a dump of your own.",
+        "version4": "Neo4j 4 uses a different syntax (neo4j-admin dump --database=…). Please follow the documentation for version 4.4."
+      }
+    }
   }
 }

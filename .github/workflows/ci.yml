@@ -47,6 +47,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e
+        env:
+          # The job's database is a throwaway: the restore test may empty it.
+          E2E_ALLOW_WIPE: "1"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

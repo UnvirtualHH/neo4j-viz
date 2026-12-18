@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, Loading, lazy, Show } from "solid-js";
 import { useAppContext } from "../../AppContext";
 import { isConnected } from "../../store/connection";
 import { removeFromTray, trayDialogs } from "../../store/dialog";
@@ -7,6 +7,7 @@ import {
   AppWindow,
   Clock,
   Database,
+  DatabaseBackup,
   Home,
   Server,
   SettingsIcon,
@@ -18,9 +19,13 @@ import History from "./items/History";
 import SchemaInfo from "./items/Schema";
 import Settings from "./items/Settings";
 
+// Opened rarely: loaded on first use, not with the app.
+const BackupWizard = lazy(() => import("../backup/BackupWizard"));
+
 const BottomNav = () => {
   const { t } = useAppContext();
-  type Panel = "favorites" | "connections" | "schema" | "history" | "settings";
+  type Panel =
+    "favorites" | "connections" | "schema" | "backup" | "history" | "settings";
   // Only one panel at a time; the nav button toggles it.
   const [open, setOpen] = createSignal<Panel | null>(null);
   const toggle = (panel: Panel) =>
@@ -36,6 +41,7 @@ const BottomNav = () => {
     { id: "favorites", icon: Star, tooltip: () => t("nav.favorites") },
     { id: "connections", icon: Database, tooltip: () => t("nav.connections") },
     { id: "schema", icon: Server, tooltip: () => t("nav.schema") },
+    { id: "backup", icon: DatabaseBackup, tooltip: () => t("nav.backup") },
     { id: "history", icon: Clock, tooltip: () => t("nav.history") },
     { id: "settings", icon: SettingsIcon, tooltip: () => t("nav.settings") },
   ];
@@ -58,6 +64,12 @@ const BottomNav = () => {
 
       <Show when={open() === "schema"}>
         <SchemaInfo onClose={close} />
+      </Show>
+
+      <Show when={open() === "backup"}>
+        <Loading fallback={null}>
+          <BackupWizard onClose={close} />
+        </Loading>
       </Show>
 
       <Show when={open() === "history"}>
@@ -86,6 +98,7 @@ const BottomNav = () => {
                   : (String(open() === id) as "true" | "false")
               }
               onClick={() => (id === "home" ? close() : toggle(id))}
+              onMouseEnter={() => id === "backup" && BackupWizard.preload()}
               class={[
                 "relative group p-2 rounded-lg transition-colors",
                 open() === id ? "bg-blue-500/80" : "hover:bg-white/10",
