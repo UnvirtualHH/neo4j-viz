@@ -10,6 +10,13 @@ type QueryResultDialogProps = {
   executionTimeMs?: number;
 };
 
+/** Text as it is; lists, maps and other values as JSON. */
+function formatCell(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value === null || value === undefined) return "null";
+  return JSON.stringify(value);
+}
+
 const QueryResultDialog: Component<QueryResultDialogProps> = (props) => {
   const { t } = useAppContext();
 
@@ -47,7 +54,7 @@ const QueryResultDialog: Component<QueryResultDialogProps> = (props) => {
                     <For each={props.columns}>
                       {(col) => (
                         <td class="p-2 border-b font-mono break-all">
-                          {JSON.stringify(row[col])}
+                          {formatCell(row[col])}
                         </td>
                       )}
                     </For>

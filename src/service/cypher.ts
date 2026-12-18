@@ -41,7 +41,41 @@ export const isNeo4jNode = isNodeLike;
 export const isNeo4jRelationship = isRelLike;
 
 /** Integers become numbers (or strings if too big), also inside lists and maps. */
-function toTableValue(value: unknown): unknown {
+/**
+ * Writes a spatial point the way Cypher would, so it can be read and copied
+ * back into a query: geographic points (WGS-84) as latitude/longitude.
+ */
+function formatPoint(point: {
+  srid: unknown;
+  x: number;
+  y: number;
+  z?: number;
+}): string {
+  const srid = neo4j.isInt(point.srid)
+    ? point.srid.toNumber()
+    : Number(point.srid);
+  const geographic = srid === 4326 || srid === 4979;
+  const parts = geographic
+    ? [`latitude: ${point.y}`, `longitude: ${point.x}`]
+    : [`x: ${point.x}`, `y: ${point.y}`];
+  if (point.z !== undefined)
+    parts.push(`${geographic ? "height" : "z"}: ${point.z}`);
+  return `point({${parts.join(", ")}})`;
+}
+
+export function toTableValue(value: unknown): unknown {
+  if (neo4j.isPoint(value)) return formatPoint(value);
+  // Dates, times and durations print themselves in ISO 8601.
+  if (
+    neo4j.isDate(value) ||
+    neo4j.isDateTime(value) ||
+    neo4j.isLocalDateTime(value) ||
+    neo4j.isLocalTime(value) ||
+    neo4j.isTime(value) ||
+    neo4j.isDuration(value)
+  ) {
+    return value.toString();
+  }
   if (neo4j.isInt(value)) {
     return neo4j.integer.inSafeRange(value)
       ? value.toNumber()

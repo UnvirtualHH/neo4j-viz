@@ -51,7 +51,7 @@ export default function Legend(props: {
   return (
     <div
       ref={(el) => (rootRef = el)}
-      class="fixed top-14 left-16 z-30 flex flex-wrap gap-1 max-w-[min(60vw,640px)]"
+      class="relative flex flex-wrap gap-1 max-w-[min(60vw,640px)]"
     >
       <For each={props.entries}>
         {(entry) => (

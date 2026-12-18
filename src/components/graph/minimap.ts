@@ -1,6 +1,7 @@
 import { type Application, Container, Graphics } from "pixi.js";
 import type { Viewport } from "pixi-viewport";
 import type NetworkGraph from "../../graph/networkgraph";
+import type Node from "../../graph/node";
 import { useSetting } from "../../store/settings";
 
 export type Minimap = {
@@ -111,10 +112,19 @@ export default function createMinimap(
     }
     overlay.stroke({ width: 1, color: 0x888888, alpha: 0.4 });
 
+    // One fill per colour: a fill call per dot is slow with thousands.
+    const byColor = new Map<number, Node[]>();
     for (const node of graph.getNodes()) {
-      overlay
-        .circle(p.x(node.position.x), p.y(node.position.y), 2)
-        .fill(node.color ?? 0x3fa9f5);
+      const color = node.color ?? 0x3fa9f5;
+      const list = byColor.get(color);
+      if (list) list.push(node);
+      else byColor.set(color, [node]);
+    }
+    for (const [color, nodes] of byColor) {
+      for (const node of nodes) {
+        overlay.circle(p.x(node.position.x), p.y(node.position.y), 2);
+      }
+      overlay.fill(color);
     }
 
     const view = viewport.getVisibleBounds();

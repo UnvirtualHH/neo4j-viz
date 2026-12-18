@@ -20,7 +20,9 @@
     "lint:fix": "biome check --write .",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "db:up": "docker compose up -d neo4j",
-    "db:seed": "docker compose exec -T neo4j cypher-shell -u neo4j -p devpassword -f /dev/stdin < scripts/seed.cypher"
+    "db:seed": "docker compose exec -T neo4j cypher-shell -u neo4j -p devpassword -f /dev/stdin < scripts/seed.cypher",
+    "db:seed:gods": "docker compose exec -T neo4j cypher-shell -u neo4j -p devpassword -f /dev/stdin < scripts/gods.cypher",
+    "db:seed:synthetic": "docker compose exec -T neo4j cypher-shell -u neo4j -p devpassword --param \"size => 2000\" -f /dev/stdin < scripts/synthetic.cypher"
   },
   "license": "MIT",
   "devDependencies": {

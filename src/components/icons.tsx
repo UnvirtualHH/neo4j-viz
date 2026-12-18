@@ -12,6 +12,8 @@ import {
   BookOpen as BookOpenNode,
   Calendar as CalendarNode,
   Check as CheckNode,
+  ChevronLeft as ChevronLeftNode,
+  ChevronRight as ChevronRightNode,
   Circle as CircleNode,
   ClipboardCopy as ClipboardCopyNode,
   Clock as ClockNode,
@@ -100,6 +102,8 @@ export const AppWindow = createIcon(AppWindowNode);
 export const BookOpen = createIcon(BookOpenNode);
 export const Calendar = createIcon(CalendarNode);
 export const Check = createIcon(CheckNode);
+export const ChevronLeft = createIcon(ChevronLeftNode);
+export const ChevronRight = createIcon(ChevronRightNode);
 export const Circle = createIcon(CircleNode);
 export const ClipboardCopy = createIcon(ClipboardCopyNode);
 export const Clock = createIcon(ClockNode);

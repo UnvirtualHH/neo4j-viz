@@ -34,6 +34,7 @@ class Node extends Container {
   #caption: Text;
   #highlighted = false;
   #selected = false;
+  #plain = false;
 
   constructor(model: GraphNode) {
     super();
@@ -60,6 +61,7 @@ class Node extends Container {
     this.addChild(this.#circle, this.#caption);
     this.eventMode = "static";
     this.cursor = "pointer";
+    this.#layoutCaption();
     this.redraw();
   }
 
@@ -75,15 +77,27 @@ class Node extends Container {
     this.label = captionFor(this.model);
     this.radius = radiusFor(this.model);
     this.#caption.style.fill = textColorFor(this.color);
+    this.#layoutCaption();
     this.redraw();
   }
 
+  /** Plain look for far-out zoom: no shadow or sheen (see redraw). */
+  setPlain(plain: boolean) {
+    if (plain === this.#plain) return;
+    this.#plain = plain;
+    this.redraw();
+  }
+
+  // Only redraw on a real change: these run for every node on each click
+  // or search, and with thousands of nodes that adds up.
   setHighlight(state: boolean) {
+    if (state === this.#highlighted) return;
     this.#highlighted = state;
     this.redraw();
   }
 
   setSelected(state: boolean) {
+    if (state === this.#selected) return;
     this.#selected = state;
     this.redraw();
   }
@@ -110,31 +124,42 @@ class Node extends Container {
     g.clear();
     const r = this.radius;
     // Soft drop shadow: a few transparent rings, cheaper than a blur filter.
-    for (const [grow, alpha] of [
-      [5, 0.05],
-      [3, 0.08],
-      [1.5, 0.12],
-    ] as const) {
-      g.circle(0, 1.5, r + grow).fill({ color: 0x000000, alpha });
+    if (!this.#plain) {
+      for (const [grow, alpha] of [
+        [5, 0.05],
+        [3, 0.08],
+        [1.5, 0.12],
+      ] as const) {
+        g.circle(0, 1.5, r + grow).fill({ color: 0x000000, alpha });
+      }
     }
     if (this.#selected) {
       g.circle(0, 0, r + 7).fill({ color: this.color, alpha: 0.3 });
     }
     g.circle(0, 0, r).fill(this.color);
     // A slightly lighter top half gives the flat circle a little depth.
-    g.circle(0, -r * 0.18, r * 0.82).fill({ color: 0xffffff, alpha: 0.07 });
+    if (!this.#plain) {
+      g.circle(0, -r * 0.18, r * 0.82).fill({ color: 0xffffff, alpha: 0.07 });
+    }
     g.circle(0, 0, r).stroke({
       color: this.#highlighted ? 0xffc400 : darkenColor(this.color, 18),
       width: this.#highlighted ? 3 : 1.5,
       alignment: 1,
     });
+  }
+
+  /**
+   * Font size and line breaks follow the radius. Kept apart from redraw():
+   * changing the text style renders the caption texture again.
+   */
+  #layoutCaption() {
     // Bigger nodes fit more text: up to two lines.
     const fontSize = this.radius < 20 ? 8.5 : this.radius > 28 ? 11 : 9.5;
     this.#caption.style.fontSize = fontSize;
     this.#caption.style.lineHeight = fontSize * 1.2;
     this.#caption.text = wrapCaption(
       this.label,
-      Math.max(4, Math.floor((this.radius * 1.75) / (fontSize * 0.58)))
+      Math.max(4, Math.floor((this.radius * 1.8) / (fontSize * 0.55)))
     );
   }
 }

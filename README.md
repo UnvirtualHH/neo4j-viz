@@ -13,7 +13,9 @@ the official [neo4j-driver](https://github.com/neo4j/neo4j-javascript-driver).
 - Graph view (WebGL via PixiJS) with force, radial and tree layouts,
   zoom, minimap and search
 - Per-label styling: color, size and caption, like Neo4j Browser
-- Double-click a node to load its neighbours
+- Drill down: double-click a node to see it with its neighbours, step by
+  step through the database; breadcrumbs, Backspace or the mouse's back
+  button lead back (Shift+double-click adds neighbours in place instead)
 - Multiple databases (choose one in the connection dialog)
 - Table view for non-graph results
 - Inspect, edit and delete nodes and relationships
@@ -38,16 +40,18 @@ Connect via the database icon in the bottom bar. For sample data run
 
 ## Scripts
 
-| Command                       | What it does                                          |
-| ----------------------------- | ----------------------------------------------------- |
-| `pnpm dev`                    | Dev server with hot reload                            |
-| `pnpm build`                  | Production build into `dist/`                         |
-| `pnpm typecheck`              | TypeScript check                                      |
-| `pnpm lint` / `pnpm lint:fix` | Biome lint and format                                 |
-| `pnpm test`                   | Vitest unit tests                                     |
-| `pnpm check`                  | typecheck, lint and test in one go                    |
-| `pnpm db:up`                  | Start the local Neo4j (Docker)                        |
-| `pnpm db:seed`                | Load `scripts/seed.cypher` (wipes the database first) |
+| Command                       | What it does                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `pnpm dev`                    | Dev server with hot reload                                                                 |
+| `pnpm build`                  | Production build into `dist/`                                                              |
+| `pnpm typecheck`              | TypeScript check                                                                           |
+| `pnpm lint` / `pnpm lint:fix` | Biome lint and format                                                                      |
+| `pnpm test`                   | Vitest unit tests                                                                          |
+| `pnpm check`                  | typecheck, lint and test in one go                                                         |
+| `pnpm db:up`                  | Start the local Neo4j (Docker)                                                             |
+| `pnpm db:seed`                | Load `scripts/seed.cypher` (wipes the database first)                                      |
+| `pnpm db:seed:gods`           | Load the "Graph of the Gods" example instead                                               |
+| `pnpm db:seed:synthetic`      | Load a synthetic test graph (2,000 nodes; `scripts/synthetic.cypher` explains other sizes) |
 
 ## Docker
 

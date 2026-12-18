@@ -1,4 +1,4 @@
-import { Container, Graphics, Polygon, Text } from "pixi.js";
+import { Container, type Graphics, Polygon, Text } from "pixi.js";
 import type { GraphRel } from "./model";
 import type Node from "./node";
 import { graphTheme } from "./style";
@@ -31,10 +31,17 @@ function unit(from: Pt, to: Pt): Pt {
   return { x: dx / len, y: dy / len };
 }
 
+/** How a relationship's line is painted; equal styles are drawn together. */
+export type EdgeStyle = { color: number; width: number; alpha: number };
+
 /**
  * One relationship on screen: a straight or curved line with an arrow and the
  * type as label. `bend` curves the line sideways (used when two nodes have
  * several relationships between them); a self relationship is drawn as a loop.
+ *
+ * The edge works out its shape, label and click area; the line and arrow are
+ * painted by the graph into one shared Graphics (see `traceLine`), because
+ * thousands of separate Graphics are far too slow to redraw every frame.
  */
 class Edge extends Container {
   readonly id: string;
@@ -53,7 +60,15 @@ class Edge extends Container {
   labelsEnabled = true;
   label: string;
 
-  #line = new Graphics();
+  /** Called when the line has to be painted again (set by the graph). */
+  onChanged?: () => void;
+
+  /** The line as polylines of x, y pairs; gaps leave room for the label. */
+  #strokes: number[][] = [];
+  /** A self loop's curve: start, two control points, end. */
+  #loop: number[] | null = null;
+  /** Arrow head: tip and the two back corners. */
+  #arrow: number[] = [];
   #text: Text;
   #highlighted = false;
   #selected = false;
@@ -79,7 +94,7 @@ class Edge extends Container {
     });
     this.#text.anchor.set(0.5, 0.5);
 
-    this.addChild(this.#line, this.#text);
+    this.addChild(this.#text);
     this.eventMode = "static";
     this.cursor = "pointer";
   }
@@ -89,13 +104,15 @@ class Edge extends Container {
   }
 
   setHighlight(state: boolean) {
+    if (state === this.#highlighted) return;
     this.#highlighted = state;
-    this.draw();
+    this.onChanged?.();
   }
 
   setSelected(state: boolean) {
+    if (state === this.#selected) return;
     this.#selected = state;
-    this.draw();
+    this.onChanged?.();
   }
 
   isHighlighted() {
@@ -111,14 +128,63 @@ class Edge extends Container {
     this.#text.style.fill = graphTheme.edgeLabel;
   }
 
+  /** The paint for the line; `alpha` follows the hover and selection focus. */
+  get style(): EdgeStyle {
+    return {
+      color: this.#highlighted || this.#selected ? HIGHLIGHT_COLOR : this.color,
+      width: this.#selected ? this.thickness * 2 : this.thickness,
+      alpha: this.alpha,
+    };
+  }
+
+  /** True when the line should lie on top of the others. */
+  get emphasized() {
+    return this.#highlighted || this.#selected;
+  }
+
+  /** Adds the line to `g`'s current path; the caller strokes it. */
+  traceLine(g: Graphics) {
+    if (this.#loop) {
+      const [x0, y0, x1, y1, x2, y2, x3, y3] = this.#loop;
+      g.moveTo(x0, y0).bezierCurveTo(x1, y1, x2, y2, x3, y3);
+      return;
+    }
+    for (const stroke of this.#strokes) {
+      g.moveTo(stroke[0], stroke[1]);
+      for (let k = 2; k < stroke.length; k += 2) {
+        g.lineTo(stroke[k], stroke[k + 1]);
+      }
+    }
+  }
+
+  /** Adds the arrow head to `g`'s current path; the caller fills it. */
+  traceArrow(g: Graphics) {
+    const a = this.#arrow;
+    if (a.length === 0) return;
+    g.moveTo(a[0], a[1]).lineTo(a[2], a[3]).lineTo(a[4], a[5]).closePath();
+  }
+
+  /**
+   * Skips drawing the label when its middle is outside `view` (null: draw
+   * it). Labels are short, so the margin the graph adds covers the rest.
+   */
+  cullLabel(
+    view: { left: number; top: number; right: number; bottom: number } | null
+  ) {
+    const { x, y } = this.#text.position;
+    this.#text.culled =
+      view !== null &&
+      (x < view.left || x > view.right || y < view.top || y > view.bottom);
+  }
+
+  /** Works out the shape from the node positions; call when they moved. */
   draw() {
-    const color =
-      this.#highlighted || this.#selected ? HIGHLIGHT_COLOR : this.color;
-    const width = this.#selected ? this.thickness * 2 : this.thickness;
-    this.#line.clear();
+    this.#strokes = [];
+    this.#loop = null;
+    this.onChanged?.();
 
     if (this.startNode === this.endNode) {
-      this.#drawLoop(color, width);
+      this.#drawLoop();
       return;
     }
 
@@ -149,11 +215,17 @@ class Edge extends Container {
       y: tip.y - endDir.y * ARROW_LENGTH,
     };
 
-    // The line as a polyline (straight edges are a curve without bend), so
-    // it can be measured and left open where the label sits.
+    // The line as a polyline, so it can be measured and left open where the
+    // label sits. A straight line needs only its two ends: with thousands
+    // of relationships redrawn every frame, the points are what costs.
+    const curved = this.bend !== 0;
     const points: Pt[] = [];
-    for (let k = 0; k <= CURVE_STEPS; k++) {
-      points.push(quadPoint(p0, c, p1, k / CURVE_STEPS));
+    if (curved) {
+      for (let k = 0; k <= CURVE_STEPS; k++) {
+        points.push(quadPoint(p0, c, p1, k / CURVE_STEPS));
+      }
+    } else {
+      points.push(p0, p1);
     }
     const lengths = [0];
     for (let k = 1; k < points.length; k++) {
@@ -178,21 +250,22 @@ class Edge extends Container {
 
     const gapFrom = showLabel ? (total - labelWidth) / 2 : total;
     const gapTo = showLabel ? (total + labelWidth) / 2 : total;
-    this.#line.moveTo(p0.x, p0.y);
+    const before = [p0.x, p0.y];
     for (let k = 1; k < points.length && lengths[k] < gapFrom; k++) {
-      this.#line.lineTo(points[k].x, points[k].y);
+      before.push(points[k].x, points[k].y);
     }
     const beforeGap = at(gapFrom);
-    this.#line.lineTo(beforeGap.x, beforeGap.y);
+    before.push(beforeGap.x, beforeGap.y);
+    this.#strokes.push(before);
     if (showLabel) {
       const afterGap = at(gapTo);
-      this.#line.moveTo(afterGap.x, afterGap.y);
+      const after = [afterGap.x, afterGap.y];
       for (let k = 1; k < points.length; k++) {
-        if (lengths[k] > gapTo) this.#line.lineTo(points[k].x, points[k].y);
+        if (lengths[k] > gapTo) after.push(points[k].x, points[k].y);
       }
+      this.#strokes.push(after);
     }
-    this.#line.stroke({ color, width, cap: "round", join: "round" });
-    this.#drawArrow(tip, endDir, color);
+    this.#setArrow(tip, endDir);
 
     const labelPos = at(total / 2);
     const tangent = unit(at(total / 2 - 1), at(total / 2 + 1));
@@ -202,25 +275,29 @@ class Edge extends Container {
     this.#text.rotation = angle;
 
     this.hitArea = this.#hitPolygon(
-      Array.from({ length: 9 }, (_, i) => quadPoint(p0, c, tip, i / 8))
+      curved
+        ? Array.from({ length: 9 }, (_, i) => quadPoint(p0, c, tip, i / 8))
+        : [p0, tip]
     );
   }
 
-  #drawArrow(tip: Pt, dir: Pt, color: number) {
+  #setArrow(tip: Pt, dir: Pt) {
     const back = {
       x: tip.x - dir.x * ARROW_LENGTH,
       y: tip.y - dir.y * ARROW_LENGTH,
     };
     const n = { x: -dir.y * (ARROW_WIDTH / 2), y: dir.x * (ARROW_WIDTH / 2) };
-    this.#line
-      .moveTo(tip.x, tip.y)
-      .lineTo(back.x + n.x, back.y + n.y)
-      .lineTo(back.x - n.x, back.y - n.y)
-      .closePath()
-      .fill(color);
+    this.#arrow = [
+      tip.x,
+      tip.y,
+      back.x + n.x,
+      back.y + n.y,
+      back.x - n.x,
+      back.y - n.y,
+    ];
   }
 
-  #drawLoop(color: number, width: number) {
+  #drawLoop() {
     const center = this.startNode.position;
     const r = this.startNode.radius;
     // `loopAngle` points away from the node's other relationships.
@@ -249,11 +326,8 @@ class Edge extends Container {
       y: tip.y - endDir.y * ARROW_LENGTH,
     };
 
-    this.#line
-      .moveTo(p0.x, p0.y)
-      .bezierCurveTo(c0.x, c0.y, c1.x, c1.y, p1.x, p1.y)
-      .stroke({ color, width });
-    this.#drawArrow(tip, endDir, color);
+    this.#loop = [p0.x, p0.y, c0.x, c0.y, c1.x, c1.y, p1.x, p1.y];
+    this.#setArrow(tip, endDir);
 
     const labelPos = at(r + LOOP_SIZE * 1.05 + 10, 0);
     this.#text.position.set(labelPos.x, labelPos.y);
