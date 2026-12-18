@@ -19,18 +19,24 @@ permissions:
 
 jobs:
   build:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          - name: Windows
+            os: windows-latest
             args: --bundles nsis
             files: src-tauri/target/release/bundle/nsis/*.exe
-          - os: macos-latest
-            # One app for Apple silicon and Intel Macs.
+          - name: macOS
+            os: macos-latest
+            # One app for Apple silicon and Intel Macs, signed ad hoc
+            # (signingIdentity "-" in tauri.conf.json): no Apple account
+            # needed, and macOS asks once instead of calling it damaged.
             args: --target universal-apple-darwin --bundles dmg
             files: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-          - os: ubuntu-22.04
+          - name: Linux
+            os: ubuntu-22.04
             args: --bundles appimage,deb
             files: |
               src-tauri/target/release/bundle/appimage/*.AppImage

@@ -16,9 +16,8 @@ WebSocket); there is no server part. Pick what suits you:
   latest [release](https://github.com/UnvirtualHH/neo4j-viz/releases).
   It connects to any Neo4j, `bolt://` included, with no HTTPS limits. The
   builds are not signed, so the system warns the first time: on Windows
-  choose "More info" → "Run anyway"; on macOS right-click the app →
-  "Open" (or run `xattr -cr /Applications/neo4j-viz.app` if it says the
-  app is damaged).
+  choose "More info" → "Run anyway"; on macOS open it once, then
+  allow it under System Settings → Privacy & Security → "Open Anyway".
 
 - **Online:** <https://unvirtualhh.github.io/neo4j-viz/>. Works right away
   with Neo4j Aura (`neo4j+s://…`). Because the page is served over HTTPS,
