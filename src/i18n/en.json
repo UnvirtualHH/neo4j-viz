@@ -126,7 +126,11 @@
     "failed": "Connection failed. Please check.",
     "unknownServer": "unknown server",
     "database": "Database",
-    "defaultDatabase": "default"
+    "defaultDatabase": "default",
+    "hint": {
+      "needsTls": "This page is served over HTTPS, so the browser only allows encrypted connections. Use bolt+s:// or neo4j+s:// (the server needs a certificate for that).",
+      "localFromHttps": "A local server from an HTTPS page: some browsers first ask whether the page may access the local network."
+    }
   },
   "dialog": {
     "confirm": "Confirm",

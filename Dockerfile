@@ -7,14 +7,12 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
 
-# --- Precompress assets (gzip and brotli) ---
+# --- Precompress assets (gzip; nginx serves them with gzip_static) ---
 FROM alpine:3 AS optimizer
-RUN apk add --no-cache gzip brotli
 WORKDIR /opt/app
 COPY --from=build /app/dist/ .
 RUN find . -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \) \
-    -exec gzip -9 -k {} \; \
-    -exec brotli -q 11 -o {}.br {} \;
+    -exec gzip -9 -k {} \;
 
 # --- Serve ---
 FROM nginx:1.28-alpine

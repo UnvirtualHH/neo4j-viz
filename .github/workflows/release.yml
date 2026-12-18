@@ -1,41 +1,78 @@
-name: Release image
+name: Release
 
-# Pushing a tag like v0.3.0 builds the Docker image and publishes it to
-# ghcr.io/<owner>/neo4j-viz with the tags 0.3.0, 0.3 and latest.
+# Pushing a version tag ships everything, once all checks (including the
+# browser tests) pass:
+#
+#   git tag v0.3.0 && git push origin v0.3.0
+#
+# - Docker image on ghcr.io/<owner>/neo4j-viz (0.3.0, 0.3, latest)
+# - the app on GitHub Pages
+# - a GitHub release with the notes from CHANGELOG.md and the built app
+#   as a zip, to host anywhere
+#
+# The tag must match the version in package.json. Tags with a suffix
+# (v0.4.0-rc.1) are prereleases: no `latest` image, no Pages update.
 on:
   push:
     tags: ["v*.*.*"]
-  workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  image:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v5
+      - id: v
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          package=$(node -p "require('./package.json').version")
+          if [ "$version" != "$package" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json ($package)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          case "$version" in
+            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
 
+  image:
+    needs: [checks, version]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
-
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
       - id: meta
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          # A tag push has no branch, so "latest" follows the version:
+          # every release that is not a prerelease.
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,format=short
-
+            type=raw,value=latest,enable=${{ needs.version.outputs.prerelease == 'false' }}
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -45,3 +82,61 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  build:
+    needs: [checks, version]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - name: Zip for the release
+        run: cd dist && zip -qr "../neo4j-viz-${{ needs.version.outputs.version }}.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-zip
+          path: neo4j-viz-*.zip
+
+  pages:
+    needs: [build, version]
+    if: needs.version.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  release:
+    needs: [image, build, version]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-zip
+      - name: Notes from CHANGELOG.md
+        run: node scripts/changelog-section.mjs "${{ needs.version.outputs.version }}" > notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          if [ "${{ needs.version.outputs.prerelease }}" = "true" ]; then flags="--prerelease"; fi
+          gh release create "$GITHUB_REF_NAME" neo4j-viz-*.zip \
+            --title "neo4j-viz ${{ needs.version.outputs.version }}" \
+            --notes-file notes.md $flags

@@ -7,6 +7,23 @@ table, and edit node properties in place.
 Built with [SolidJS](https://solidjs.com), [PixiJS](https://pixijs.com) and
 the official [neo4j-driver](https://github.com/neo4j/neo4j-javascript-driver).
 
+## Getting it
+
+The app runs entirely in the browser and talks to Neo4j directly (Bolt over
+WebSocket); there is no server part. Pick what suits you:
+
+- **Online:** <https://unvirtualhh.github.io/neo4j-viz/>. Works right away
+  with Neo4j Aura (`neo4j+s://…`). Because the page is served over HTTPS,
+  browsers only allow encrypted connections to other machines: use
+  `bolt+s://` or `neo4j+s://`, which needs a certificate on the server. A
+  Neo4j on your own machine (`bolt://localhost:7687`) works too; some
+  browsers ask first whether the page may reach the local network.
+- **Docker**, next to your own Neo4j, also without HTTPS:
+  `docker run -p 8080:80 ghcr.io/unvirtualhh/neo4j-viz`, then open
+  <http://localhost:8080>.
+- **Any web server:** every [release](https://github.com/UnvirtualHH/neo4j-viz/releases)
+  has the built app as a zip. Unpack it anywhere, at any path.
+
 ## Features
 
 - Cypher editor with syntax highlighting, schema-aware autocompletion,
@@ -141,8 +158,34 @@ The nginx config sends a Content-Security-Policy and other security headers
 (`security-headers.conf`). `connect-src` allows `ws:`/`wss:` to any host,
 because the app connects to whatever Neo4j server you enter.
 
-Pushing a version tag (`v1.2.3`) publishes a multi-arch image to
-`ghcr.io/unvirtualhh/neo4j-viz` via `.github/workflows/release.yml`.
+The built page also carries the policy as a meta tag (`vite.config.ts`),
+for hosts that cannot send headers, such as GitHub Pages.
+
+## Releasing
+
+1. Add a section for the new version to [CHANGELOG.md](CHANGELOG.md) and
+   set the same version in `package.json`.
+2. Merge that to `main`, then tag it and push the tag:
+
+   ```bash
+   git tag v0.3.0
+   git push origin v0.3.0
+   ```
+
+`.github/workflows/release.yml` then runs all checks, including the browser
+tests, and ships:
+
+- a multi-arch image to `ghcr.io/unvirtualhh/neo4j-viz` (`0.3.0`, `0.3`,
+  `latest`),
+- the app to GitHub Pages,
+- a GitHub release with the changelog section as notes and the built app
+  as a zip.
+
+A tag with a suffix (`v0.4.0-rc.1`) is a prerelease: image and release,
+but no `latest` and no Pages update. The tag has to match `package.json`.
+
+Once, before the first release: in the repository settings, under Pages,
+choose "GitHub Actions" as the source.
 
 ## Roadmap
 

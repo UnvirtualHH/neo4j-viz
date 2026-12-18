@@ -1,10 +1,47 @@
 import { fileURLToPath } from "node:url";
 import solidPlugin from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
+import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
+/**
+ * The Content Security Policy, for hosts that cannot send headers (GitHub
+ * Pages, the desktop app). nginx sends the same policy as a header, plus
+ * frame-ancestors, which only works there: keep security-headers.conf in
+ * step. connect-src allows ws:/wss: to any host, because the browser
+ * talks to whatever Neo4j server the user enters (Bolt over WebSocket).
+ */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self' ws: wss:",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ");
+
+/** Adds the policy to the built page only: the dev server needs more. */
+const cspMeta = (): Plugin => ({
+  name: "csp-meta",
+  apply: "build",
+  transformIndexHtml: () => [
+    {
+      tag: "meta",
+      attrs: { "http-equiv": "Content-Security-Policy", content: CSP },
+      injectTo: "head-prepend",
+    },
+  ],
+});
+
 export default defineConfig({
-  plugins: [solidPlugin(), tailwindcss()],
+  // Relative paths: the same build runs at the root (Docker), under a
+  // path (GitHub Pages: /neo4j-viz/) and in the desktop app.
+  base: "./",
+  plugins: [solidPlugin(), tailwindcss(), cspMeta()],
   resolve: {
     alias: {
       // Parts of the Cypher package it does not export: its syntax check
