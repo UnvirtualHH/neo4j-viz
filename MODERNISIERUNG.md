@@ -180,13 +180,17 @@ Umgesetzt:
 - **Ruhigeres Hervorheben beim Überfahren**: Ein Knoten wird erst hervorgehoben, wenn die Maus etwa 120 ms auf ihm bleibt, und beim Verlassen wartet die App kurz auf den nächsten Knoten. Das Abdunkeln blendet in rund 150 ms über, statt umzuspringen. Wer zügig über einen dichten Baum fährt, löst so kein Flackern mehr aus, und beim Wechsel zum Nachbarknoten wird das Bild zwischendurch nicht kurz hell.
 - **Minimap**: Sie wird nur noch neu gezeichnet, wenn sich der Graph ändert. Der Graph führt dafür einen Änderungszähler. Vorher entstand sie in jedem Bild komplett neu, auch im Stillstand.
 
-Offen / Ideen: Web Worker fürs Layout bei sehr großen Graphen, Komponententests sobald `@solidjs/testing-library` für Solid 2 stabil ist.
+- **Abfrage formatieren**: Der Zauberstab-Knopf unter dem Editor oder Umschalt+Alt+F bringt die Abfrage in die übliche Cypher-Form: Schlüsselwörter groß, eine Klausel pro Zeile, lange Zeilen passend zur Editorbreite umbrochen. Strg+Z holt den alten Text zurück. Der Formatierer des Pakets liegt in einem eigenen Chunk (15 KB gzip), der erst beim ersten Formatieren geladen wird.
+- **Lint-Warnungen aufgeräumt**: Biome meldet nichts mehr (vorher 24 Warnungen). Die `any`-Typen sind durch echte Typen ersetzt. Beim SVG-Export kam dabei heraus, dass er teils auf Kantenfelder zugriff, die es gar nicht gibt (Beschriftung, Linienstärke); er nutzt jetzt die echten. Der Zoom-Regler ist jetzt ein richtiger Schieberegler, auch per Pfeiltasten bedienbar, und die Autocomplete-Liste ist als Auswahlliste ausgezeichnet. Zwei Hinweise sind bewusst begründet abgeschaltet: Dialoge verschieben und in der Größe ändern geht nur mit der Maus, das ist ein Zusatz. Unbenutzte Reste aus der Projektvorlage (`logo.svg`, `App.module.css`) sind gelöscht.
+- **Browser-Tests mit Playwright** (`e2e/`, `pnpm e2e`): Sie bedienen die App wie ein Mensch gegen eine echte Neo4j: Abfrage ausführen, Fehlermarkierung, Signatur-Hilfe, Formatieren, Knoten über „+“ anlegen, mit Umschalt+Ziehen verbinden, Eigenschaft ändern und Knoten löschen; Anlegen, Ändern und Löschen auch wieder rückgängig machen. Jeder Test legt seine Daten selbst an (Label `E2E`) und räumt sie wieder ab. In der CI laufen sie in einem eigenen Job gegen einen frischen Neo4j-Container. Damit ersetzen sie die geplanten Komponententests: Sie prüfen das Zusammenspiel und hängen nicht an einer Testbibliothek, die Solid 2 noch nicht stabil unterstützt.
+
+Offen / Ideen: Web Worker fürs Layout bei sehr großen Graphen.
 
 ## 5. Risiken und offene Punkte
 
 - ~~**lucide-solid** deklariert als Peer-Dependency noch `solid-js ^1.4.7`.~~ Eingetreten: läuft nicht mit Solid 2, gelöst über eigene Icon-Komponente (siehe Phase 2). Wenn lucide-solid Solid 2 unterstützt, kann man zurückwechseln.
 - **@neo4j-cypher/language-support** gibt es nur als `next`-Prerelease, API-Änderungen sind möglich.
-- **@solidjs/testing-library** für Solid 2 ist noch RC.
+- **@solidjs/testing-library** für Solid 2 ist noch RC. Erledigt sich durch die Browser-Tests (siehe Phase 4); Komponententests bleiben optional.
 - **TypeScript 7** ist neu. Falls Editor- oder Plugin-Tooling hakt, erst mal TS 6.
 - Das Ökosystem rund um Solid 2 ist vier Wochen alt. Lieber wenige Bibliotheken einsetzen (dieses Projekt hat zum Glück ohnehin wenige).
 

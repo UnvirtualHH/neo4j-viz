@@ -6,11 +6,13 @@
     "noNodes": "Keine Knoten zum Exportieren."
   },
   "zoom": {
+    "level": "Zoomstufe",
     "in": "Vergrößern",
     "out": "Verkleinern",
     "fit": "Alles zeigen"
   },
   "cypher_editor": {
+    "format": "Abfrage formatieren (Umschalt+Alt+F)",
     "lint": {
       "at": "Zeile {{ line }}, Spalte {{ column }}:",
       "unexpected": "Unerwartet: „{{ token }}“",

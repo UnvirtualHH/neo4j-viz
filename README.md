@@ -10,7 +10,8 @@ the official [neo4j-driver](https://github.com/neo4j/neo4j-javascript-driver).
 ## Features
 
 - Cypher editor with syntax highlighting, schema-aware autocompletion,
-  problems marked while typing and parameter hints for functions
+  problems marked while typing, parameter hints for functions and a
+  formatter (the wand button or Shift+Alt+F)
 - Graph view (WebGL via PixiJS) with force, radial and tree layouts,
   zoom, minimap and search
 - Per-label styling: color, size and caption, like Neo4j Browser
@@ -58,11 +59,30 @@ Connect via the database icon in the bottom bar. For sample data run
 | `pnpm lint` / `pnpm lint:fix` | Biome lint and format                                                                      |
 | `pnpm test`                   | Vitest unit tests                                                                          |
 | `pnpm check`                  | typecheck, lint and test in one go                                                         |
+| `pnpm e2e` / `pnpm e2e:ui`    | Browser tests with Playwright against the local Neo4j (see below)                          |
 | `pnpm db:up`                  | Start the local Neo4j (Docker)                                                             |
 | `pnpm db:seed`                | Load `scripts/seed.cypher` (wipes the database first)                                      |
 | `pnpm db:seed:gods`           | Load the "Graph of the Gods" example instead                                               |
 | `pnpm db:seed:synthetic`      | Load a synthetic test graph (2,000 nodes; `scripts/synthetic.cypher` explains other sizes) |
 | `pnpm db:seed:labels`         | Load a small town with 200 nodes and 12 labels                                             |
+
+## Browser tests
+
+`e2e/` holds Playwright tests that use the app the way a person does:
+running queries, the editor's hints and formatter, creating, linking,
+editing and deleting nodes, and undo. They need a running Neo4j:
+
+```sh
+pnpm exec playwright install chromium   # once
+pnpm db:up
+pnpm e2e
+```
+
+The tests create their own data (label `E2E`, names starting with
+`e2e `) and delete it afterwards; everything else in the database stays
+untouched. `NEO4J_URI`, `NEO4J_USER` and `NEO4J_PASSWORD` point them at
+another server. A running `pnpm dev` is reused. CI runs them against a
+fresh Neo4j container on every pull request.
 
 ## Docker
 

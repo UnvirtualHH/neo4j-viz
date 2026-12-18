@@ -9,10 +9,10 @@ import { neo4jTypeColors, neo4jTypeIcons } from "../layout/Neo4jTypeIcons";
 
 type EditablePropProps = {
   keyName: string;
-  value: any;
+  value: unknown;
   /** Differs from what is stored in the database. */
   changed?: boolean;
-  onChange: (val: any) => void;
+  onChange: (val: unknown) => void;
   onCopy: () => void;
   onDelete?: () => void;
 };

@@ -1,30 +1,7 @@
 import type { GraphData } from "../graph/model";
 
-export type Data = {
-  [key: string]: any;
-};
-
 export type LabelStats = Record<string, number>;
 export type RelationshipTypeStats = Record<string, number>;
-
-export type Neo4jId = {
-  low: number;
-  high: number;
-};
-
-export type Neo4jNode = {
-  identity: Neo4jId;
-  labels: string[];
-  properties: Record<string, any>;
-  elementId: string;
-};
-
-export type Neo4jRelationship = {
-  identity: Neo4jId;
-  type: string;
-  properties: Record<string, any>;
-  elementId: string;
-};
 
 export type CypherQueryResult = {
   graph: GraphData;
@@ -35,6 +12,6 @@ export type CypherQueryResult = {
   relTypeStats: RelationshipTypeStats;
 
   columns?: PropertyKey[];
-  tableRows?: Record<string, any>[];
+  tableRows?: Record<string, unknown>[];
   isGraphLike: boolean;
 };

@@ -298,13 +298,13 @@
   transition: background-color 0.2s ease;
 }
 
-.execute-btn:hover:enabled {
-  background-color: #1c64d1;
-}
-
 .execute-btn:disabled {
   background-color: #a0c4ff;
   cursor: not-allowed;
+}
+
+.execute-btn:hover:enabled {
+  background-color: #1c64d1;
 }
 
 /* Dark mode */

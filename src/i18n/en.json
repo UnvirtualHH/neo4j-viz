@@ -6,11 +6,13 @@
     "noNodes": "No nodes to export."
   },
   "zoom": {
+    "level": "Zoom level",
     "in": "Zoom in",
     "out": "Zoom out",
     "fit": "Fit to screen"
   },
   "cypher_editor": {
+    "format": "Format query (Shift+Alt+F)",
     "lint": {
       "at": "Line {{ line }}, column {{ column }}:",
       "unexpected": "Unexpected “{{ token }}”",
