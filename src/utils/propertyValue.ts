@@ -281,13 +281,67 @@ function durationText(v: {
 
 const GEOGRAPHIC = new Set([4326, 4979]);
 
+type ItemKind = "integer" | "float" | "boolean" | "string";
+
+/** What a list holds, if it is a list of simple values of one kind. */
+function listKind(items: readonly unknown[]): ItemKind | "empty" | null {
+  if (items.length === 0) return "empty";
+  const kindOf = (item: unknown): ItemKind | null =>
+    neo4j.isInt(item)
+      ? "integer"
+      : typeof item === "number"
+        ? "float"
+        : typeof item === "boolean"
+          ? "boolean"
+          : typeof item === "string"
+            ? "string"
+            : null;
+  const first = kindOf(items[0]);
+  return first && items.every((item) => kindOf(item) === first) ? first : null;
+}
+
+/** "a, b, c"; as JSON if a text item has a comma of its own. */
+function listText(items: readonly unknown[]): string {
+  if (items.some((item) => typeof item === "string" && item.includes(","))) {
+    return JSON.stringify(items);
+  }
+  return items.map(String).join(", ");
+}
+
+/** Edited list text back into items of the kind the list had. */
+function parseListLike(kind: ItemKind | "empty", text: string): ParsedValue {
+  if (kind === "empty" || text.startsWith("[")) return parseList(text);
+  if (text === "") return ok([]);
+  const parts = text
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+  switch (kind) {
+    case "integer":
+      return parts.every((p) => INTEGER.test(p))
+        ? ok(parts.map((p) => neo4j.int(p)))
+        : fail;
+    case "float": {
+      const numbers = parts.map(Number);
+      return numbers.every(Number.isFinite) ? ok(numbers) : fail;
+    }
+    case "boolean":
+      return parts.every((p) => p === "true" || p === "false")
+        ? ok(parts.map((p) => p === "true"))
+        : fail;
+    case "string":
+      return ok(parts);
+  }
+}
+
 /**
- * A stored date, time, duration or point as the text its edit field
- * shows (the same form `parsePropertyValue` reads), or null for values
- * that are edited otherwise or not at all.
+ * A stored date, time, duration, point or list as the text its edit
+ * field shows (the same form `parsePropertyValue` reads), or null for
+ * values that are edited otherwise or not at all.
  */
 export function editableText(value: unknown): string | null {
   const v = value;
+  if (Array.isArray(v)) return listKind(v) ? listText(v) : null;
   if (neo4j.isDate(v)) return dateText(v);
   if (neo4j.isLocalTime(v) || neo4j.isTime(v)) return clockText(v);
   if (neo4j.isLocalDateTime(v) || neo4j.isDateTime(v))
@@ -302,15 +356,19 @@ export function editableText(value: unknown): string | null {
 }
 
 /**
- * Reads the edited text of a date, time, duration or point back into a
- * value of the same kind. A time keeps its zone (offset or named zone),
- * a point its coordinate system, so editing never changes more than was
- * typed.
+ * Reads the edited text of a date, time, duration, point or list back
+ * into a value of the same kind. A time keeps its zone (offset or named
+ * zone), a point its coordinate system, a list the type of its items, so
+ * editing never changes more than was typed.
  */
 export function reparseLike(original: unknown, raw: string): ParsedValue {
   const v = original;
   const text = raw.trim();
   try {
+    if (Array.isArray(v)) {
+      const kind = listKind(v);
+      return kind ? parseListLike(kind, text) : fail;
+    }
     if (neo4j.isPoint(v)) {
       const srid = Number(v.srid);
       if (GEOGRAPHIC.has(srid)) return parsePropertyValue("point", text);

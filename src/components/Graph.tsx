@@ -681,8 +681,20 @@ const Graph: Component<{ data: GraphData }> = (props) => {
         })
       : t("edit.deleteRel", { name: item.title });
 
-  async function saveProperties(item: Inspected, change: SaveChange) {
+  /**
+   * Writes what the dialog saves. Unless it is itself an undo, it offers
+   * to take the change back: the opposite change, built from the values
+   * before saving, goes onto the undo list.
+   */
+  async function saveProperties(
+    item: Inspected,
+    change: SaveChange,
+    record = true
+  ) {
     const { updates, toRemove } = change;
+    const wasOpen = inspected()?.id === item.id;
+    /** The element as it is after saving, for the opposite change. */
+    let after: Inspected;
     if (item.kind === "node") {
       const labels = change.labels ?? item.labels;
       if (change.labels) {
@@ -703,7 +715,8 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       for (const { data } of trail()) {
         if (data.nodes.has(item.id)) data.nodes.set(item.id, model);
       }
-      setInspected({ ...item, labels, data: updates });
+      after = { ...item, labels, data: updates, title: captionFor(model) };
+      if (wasOpen) setInspected(after);
     } else if (change.type) {
       // A new type means a new relationship (and a new id).
       const rel = await retypeRelationship(
@@ -714,17 +727,47 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       undo.rename(item.id, rel.id);
       removeItem(item);
       showRel(rel);
+      after = { ...item, id: rel.id, labels: [rel.type], data: updates };
       const edge = graph.getEdges().find((e) => e.id === rel.id);
-      if (edge) inspectEdge(edge);
-      else setInspected(null);
+      if (wasOpen) {
+        if (edge) inspectEdge(edge);
+        else setInspected(null);
+      }
     } else {
       await updateRelationshipProperties(item.id, updates, toRemove, item.data);
       const edge = graph.getEdges().find((e) => e.id === item.id);
       if (edge) graph.updateEdgeModel({ ...edge.model, properties: updates });
-      setInspected({ ...item, data: updates });
+      after = { ...item, data: updates };
+      if (wasOpen) setInspected(after);
     }
     refreshLegend();
-    flash(t("graph.saved"));
+    if (!record) return;
+
+    // Back to the values before: added keys go, removed ones return.
+    const reverse: SaveChange = {
+      updates: item.data,
+      toRemove: Object.keys(updates).filter((k) => !(k in item.data)),
+    };
+    if (change.labels) reverse.labels = item.labels;
+    if (change.type) reverse.type = item.labels[0];
+    offerUndo(t("graph.saved"), {
+      label: t("undo.edit", {
+        name:
+          item.kind === "node"
+            ? captionFor({
+                id: item.id,
+                labels: item.labels,
+                properties: item.data,
+              })
+            : item.labels[0],
+      }),
+      undo: () =>
+        saveProperties(
+          { ...after, id: undo.resolve(after.id) },
+          reverse,
+          false
+        ),
+    });
   }
 
   function removeItem(item: Pick<Inspected, "kind" | "id">) {

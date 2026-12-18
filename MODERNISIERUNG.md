@@ -124,7 +124,7 @@ Umgesetzt:
 - **Beziehungs-Properties speichern** (Bug 8). Gelöschte Elemente verschwinden sofort aus dem Bild. Ganzzahlen bleiben beim Bearbeiten Ganzzahlen (vorher wurde aus `2000` ein `2000.0`). Integer in Tabellen werden auch in Listen/Maps umgewandelt (Bug 12).
 - Beispieldaten: `pnpm db:seed` lädt einen kleinen ausgedachten Film-Graphen (47 Knoten, 132 Beziehungen, inkl. Doppelkanten und einer Schleife).
 
-Offen / Ideen für Phase 4: Web Worker fürs Layout bei sehr großen Graphen, Kantenbeschriftung beim Herauszoomen ausblenden, Minimap nur bei Änderung neu zeichnen.
+Offen / Ideen für Phase 4: Web Worker fürs Layout bei sehr großen Graphen. (Kantenbeschriftung beim Herauszoomen ausblenden und Minimap nur bei Änderung neu zeichnen sind erledigt, siehe Phase 4.)
 
 - Datenmodell neu: aus _allen_ Werten eines Records rekursiv Knoten, Beziehungen und Paths sammeln (behebt Bug 9), Ergebnis als `{nodes: Map, rels: Map}`
 - `NetworkGraph` als einzige Stelle, die Node/Edge-Objekte erzeugt (behebt Bug 3)
@@ -172,7 +172,15 @@ Umgesetzt:
 - Der Cypher-Parser (größte Abhängigkeit) wird erst nach dem Start nachgeladen. Bis dahin zeigt der Editor normalen Text, danach Farben und Autocomplete. Das Start-Bundle hat sich dadurch etwa halbiert (gemessen: 603 KB → 301 KB gzip, der Parser kommt mit 256 KB gzip danach).
 - Rückgängig (Strg+Z) funktioniert jetzt auch nach einer Autocomplete-Übernahme, und die Rechtschreibprüfung ist im Editor aus (`spellcheck={false}` kam bei Solid 2 nicht an).
 
-Offen / Ideen: Linting und Signatur-Hilfe aus `language-support` im bestehenden Editor, Web Worker fürs Layout bei sehr großen Graphen, Kantenbeschriftung beim Herauszoomen ausblenden, Minimap nur bei Änderung neu zeichnen, Komponententests sobald `@solidjs/testing-library` für Solid 2 stabil ist.
+- **Fehler beim Tippen**: Kurz nach dem Tippen prüft der Editor die Abfrage. Fehler bekommen eine rote Wellenlinie, unbekannte Labels und Funktionen sowie veraltete Funktionen eine orange. Unter dem Text steht die erste Meldung mit Zeile und Spalte, Fehler vor Warnungen, und ein Klick springt an die Stelle. Bewusst ohne die semantische Analyse des Pakets (`lintCypherQuery`): Die allein ist ein 5,7 MB großes Modul. Stattdessen nutzt `src/utils/editor/cypherLint.ts` die kleinen Prüfungen, die im Parser-Chunk ohnehin stecken, dazu eine eigene Rückfallprüfung für Grammatikfehler wie eine fehlende Klammer. Unbekannte Variablen oder falsche Typen meldet weiterhin die Datenbank beim Ausführen. Der Parser-Chunk ist dadurch nur 9 KB größer. Weil das Paket diese Teile nicht exportiert, holt sie ein Pfad-Alias (`@cypher-internals` in `vite.config.ts` und `tsconfig.json`); die Paketversion ist exakt festgelegt, und die Tests merken es, falls sich die Pfade bei einem Update ändern.
+- **Signatur-Hilfe**: Steht der Cursor in einem Funktionsaufruf, zeigt eine Zeile unter dem Text die Parameter der Funktion. Der aktuelle Parameter ist hervorgehoben und seine Beschreibung steht daneben. Die Funktionen und Prozeduren liest der Editor beim Verbinden aus der Datenbank (`SHOW FUNCTIONS`, `SHOW PROCEDURES`).
+- **Legende mit allen Labels**: Sie zählt jedes Label, nicht nur das erste eines Knotens. Labels, die nie an erster Stelle stehen, erscheinen gestrichelt und ohne Farbeinstellung, denn das Aussehen richtet sich nach dem ersten Label.
+- **Rückgängig auch für Änderungen**: Gespeicherte Eigenschaften, Labels und Beziehungstypen lassen sich mit Strg+Z bzw. „Rückgängig“ zurücknehmen, nicht nur Anlegen und Löschen.
+- **Listen bearbeiten**: Listen einfacher Werte werden in der Zeile bearbeitet (`a, b, c`, bei Kommas im Text als JSON). Die Einträge behalten ihren Typ: Ganzzahlen bleiben Ganzzahlen, Text bleibt Text, auch wenn er nach Zahl aussieht.
+- **Ruhigeres Hervorheben beim Überfahren**: Ein Knoten wird erst hervorgehoben, wenn die Maus etwa 120 ms auf ihm bleibt, und beim Verlassen wartet die App kurz auf den nächsten Knoten. Das Abdunkeln blendet in rund 150 ms über, statt umzuspringen. Wer zügig über einen dichten Baum fährt, löst so kein Flackern mehr aus, und beim Wechsel zum Nachbarknoten wird das Bild zwischendurch nicht kurz hell.
+- **Minimap**: Sie wird nur noch neu gezeichnet, wenn sich der Graph ändert. Der Graph führt dafür einen Änderungszähler. Vorher entstand sie in jedem Bild komplett neu, auch im Stillstand.
+
+Offen / Ideen: Web Worker fürs Layout bei sehr großen Graphen, Komponententests sobald `@solidjs/testing-library` für Solid 2 stabil ist.
 
 ## 5. Risiken und offene Punkte
 

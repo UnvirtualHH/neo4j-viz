@@ -56,6 +56,12 @@ type Link = SimulationLinkDatum<Node>;
 
 const TWEEN_MS = 650;
 const DOUBLE_CLICK_MS = 260;
+/** How long the pointer rests on a node before it is lit up. */
+const HOVER_DELAY_MS = 120;
+/** How long after leaving a node before the picture brightens again. */
+const UNHOVER_DELAY_MS = 180;
+/** Duration of a full fade (opacity 0 to 1). */
+const FADE_MS = 160;
 const DRAG_THRESHOLD = 4;
 const PARALLEL_SPACING = 26;
 const SETTLED_ALPHA = 0.08;
@@ -100,11 +106,16 @@ class NetworkGraph extends Container {
     elapsed: number;
   } | null = null;
   #dirty = true;
+  #revision = 0;
   #matches: (Node | Edge)[] = [];
   /** Clicked item: keeps its neighbourhood in focus. */
   #selected: Node | Edge | null = null;
   /** Node under the mouse: takes the focus while hovered. */
   #hovered: Node | null = null;
+  /** Pending hover change (see #focus). */
+  #hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Where node and edge opacity is heading; update() fades towards it. */
+  #alphaTarget = new Map<Node | Edge, number>();
   /** What is drawn at the current zoom level (see #updateDetail). */
   #detail = {
     resolution: renderResolution(),
@@ -289,6 +300,7 @@ class NetworkGraph extends Container {
       dragging: options.dragging ?? false,
     };
     // No hover fading while drawing: every node may be the target.
+    clearTimeout(this.#hoverTimer);
     this.#hovered = null;
     this.#applyFocus();
     this.#drawLink();
@@ -422,6 +434,7 @@ class NetworkGraph extends Container {
 
   /** Applies changed label styles (color, size, caption) to all nodes. */
   restyle() {
+    this.#revision++;
     // A color picked in the legend may now clash with another label.
     this.#distinctColors();
     for (const node of this.#nodes.values()) node.restyle();
@@ -435,26 +448,55 @@ class NetworkGraph extends Container {
   }
 
   /** Labels on screen with their node count and the property keys seen. */
-  labelSummary(): { label: string; count: number; keys: string[] }[] {
-    const byLabel = new Map<string, { count: number; keys: Set<string> }>();
+  /**
+   * Every label in the graph with how many nodes carry it. `primary`
+   * counts the nodes where it comes first: only that label decides a
+   * node's look, so a label that is never first has nothing to style.
+   */
+  labelSummary(): {
+    label: string;
+    count: number;
+    primary: number;
+    keys: string[];
+  }[] {
+    const byLabel = new Map<
+      string,
+      { count: number; primary: number; keys: Set<string> }
+    >();
     for (const node of this.#nodes.values()) {
-      const label = node.model.labels[0];
-      if (!label) continue;
-      let entry = byLabel.get(label);
-      if (!entry) {
-        entry = { count: 0, keys: new Set() };
-        byLabel.set(label, entry);
-      }
-      entry.count++;
-      for (const key of Object.keys(node.model.properties)) entry.keys.add(key);
+      node.model.labels.forEach((label, i) => {
+        let entry = byLabel.get(label);
+        if (!entry) {
+          entry = { count: 0, primary: 0, keys: new Set() };
+          byLabel.set(label, entry);
+        }
+        entry.count++;
+        if (i === 0) entry.primary++;
+        for (const key of Object.keys(node.model.properties))
+          entry.keys.add(key);
+      });
     }
     return [...byLabel]
       .map(([label, e]) => ({
         label,
         count: e.count,
+        primary: e.primary,
         keys: [...e.keys].sort(),
       }))
-      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+      .sort(
+        (a, b) =>
+          Number(b.primary > 0) - Number(a.primary > 0) ||
+          b.count - a.count ||
+          a.label.localeCompare(b.label)
+      );
+  }
+
+  /**
+   * Goes up whenever nodes move, come, go or change colour: whoever draws
+   * a copy of the graph (the minimap) redraws only when it changed.
+   */
+  get revision(): number {
+    return this.#revision;
   }
 
   updateNodeModel(model: GraphNode) {
@@ -463,6 +505,7 @@ class NetworkGraph extends Container {
     // A new first label may need a colour of its own.
     this.#distinctColors([model]);
     node.setModel(model);
+    this.#revision++;
   }
 
   updateEdgeModel(model: GraphRel) {
@@ -601,6 +644,7 @@ class NetworkGraph extends Container {
    */
   update(deltaMS: number, view: Bounds | null = null) {
     this.#updateDetail();
+    this.#stepFade(deltaMS);
     // Nodes may still move under a link being drawn.
     if (this.#link && this.#dirty) this.#drawLink();
     if (this.#tween) {
@@ -641,6 +685,7 @@ class NetworkGraph extends Container {
       this.#orientLoops();
       for (const edge of this.#edges.values()) edge.draw();
       this.#dirty = false;
+      this.#revision++;
     }
     // Lines outside the view are left out, so moving the view repaints them.
     const last = this.#linesView;
@@ -909,10 +954,50 @@ class NetworkGraph extends Container {
    * selected item (if any) keeps that focus.
    */
   #focus(node: Node | null) {
+    clearTimeout(this.#hoverTimer);
     // While dragging or drawing a link, the picture stays as it is.
     if (this.#drag || this.#link) return;
-    this.#hovered = node;
-    this.#applyFocus();
+    if (node === this.#hovered) return;
+    // Only a pointer that rests on a node lights it up, and leaving waits
+    // a moment for the next node: sweeping across a dense tree would
+    // otherwise flash the whole picture with every node it passes.
+    this.#hoverTimer = setTimeout(
+      () => {
+        if (this.#drag || this.#link) return;
+        this.#hovered = node?.destroyed ? null : node;
+        this.#applyFocus();
+      },
+      node ? HOVER_DELAY_MS : UNHOVER_DELAY_MS
+    );
+  }
+
+  /** Sets where an item's opacity should go; update() fades it there. */
+  #fadeTo(item: Node | Edge, alpha: number) {
+    if (item.alpha === alpha) this.#alphaTarget.delete(item);
+    else this.#alphaTarget.set(item, alpha);
+  }
+
+  /** One frame of the fade started by #applyFocus. */
+  #stepFade(deltaMS: number) {
+    if (this.#alphaTarget.size === 0) return;
+    const step = deltaMS / FADE_MS;
+    let edgesChanged = false;
+    for (const [item, target] of this.#alphaTarget) {
+      if (item.destroyed) {
+        this.#alphaTarget.delete(item);
+        continue;
+      }
+      // A dragged node keeps the look the drag gave it.
+      if (item === this.#drag?.node) continue;
+      const diff = target - item.alpha;
+      const next =
+        Math.abs(diff) <= step ? target : item.alpha + Math.sign(diff) * step;
+      item.alpha = next;
+      if (next === target) this.#alphaTarget.delete(item);
+      if (item instanceof Edge) edgesChanged = true;
+    }
+    // Edge lines are painted in one batch from their alpha.
+    if (edgesChanged) this.#linesDirty = true;
   }
 
   #applyFocus() {
@@ -920,8 +1005,8 @@ class NetworkGraph extends Container {
     // Drawing a link shows every node at full strength: any may be the target.
     const item = this.#link ? null : (this.#hovered ?? this.#selected);
     if (!item) {
-      for (const n of this.#nodes.values()) n.alpha = 1;
-      for (const e of this.#edges.values()) e.alpha = 1;
+      for (const n of this.#nodes.values()) this.#fadeTo(n, 1);
+      for (const e of this.#edges.values()) this.#fadeTo(e, 1);
       return;
     }
     const near = new Set<Node>();
@@ -936,9 +1021,10 @@ class NetworkGraph extends Container {
         near.add(e.startNode);
         near.add(e.endNode);
       }
-      e.alpha = lit ? 1 : 0.12;
+      this.#fadeTo(e, lit ? 1 : 0.12);
     }
-    for (const n of this.#nodes.values()) n.alpha = near.has(n) ? 1 : 0.25;
+    for (const n of this.#nodes.values())
+      this.#fadeTo(n, near.has(n) ? 1 : 0.25);
   }
 
   #onNodeDown(node: Node, e: FederatedPointerEvent) {
@@ -1038,6 +1124,8 @@ class NetworkGraph extends Container {
   }
 
   #clear() {
+    clearTimeout(this.#hoverTimer);
+    this.#alphaTarget.clear();
     this.cancelLink();
     this.#tween = null;
     this.#simRunning = false;

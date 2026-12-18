@@ -92,11 +92,39 @@ export default function createMinimap(
     }
   };
 
-  const draw = () => {
+  /** What the overview was drawn from; only a change redraws it. */
+  let drawn: { revision: number; height: number } | null = null;
+  let p: ReturnType<typeof projection> | null = null;
+
+  /** Redraws the overview if the graph changed, then the view frame. */
+  const update = (force = false) => {
     if (container.destroyed) return;
+    if (
+      force ||
+      !drawn ||
+      drawn.revision !== graph.revision ||
+      drawn.height !== app.screen.height
+    ) {
+      drawn = { revision: graph.revision, height: app.screen.height };
+      drawGraph();
+    }
+    if (p) drawFrame(p);
+  };
+  const draw = () => update(true);
+  const onViewChange = () => update();
+
+  const drawGraph = () => {
     const bounds = graphBounds(graph);
-    if (!bounds) return;
-    const p = projection(bounds);
+    if (!bounds) {
+      // Nothing left to show: no stale dots of an earlier graph.
+      overlay.clear();
+      viewFrame.clear();
+      lastFrame = null;
+      p = null;
+      return;
+    }
+    p = projection(bounds);
+    const proj = p;
 
     container.position.set(PADDING, app.screen.height - SIZE - PADDING);
 
@@ -107,8 +135,14 @@ export default function createMinimap(
 
     for (const edge of graph.getEdges()) {
       overlay
-        .moveTo(p.x(edge.startNode.position.x), p.y(edge.startNode.position.y))
-        .lineTo(p.x(edge.endNode.position.x), p.y(edge.endNode.position.y));
+        .moveTo(
+          proj.x(edge.startNode.position.x),
+          proj.y(edge.startNode.position.y)
+        )
+        .lineTo(
+          proj.x(edge.endNode.position.x),
+          proj.y(edge.endNode.position.y)
+        );
     }
     overlay.stroke({ width: 1, color: 0x888888, alpha: 0.4 });
 
@@ -122,11 +156,13 @@ export default function createMinimap(
     }
     for (const [color, nodes] of byColor) {
       for (const node of nodes) {
-        overlay.circle(p.x(node.position.x), p.y(node.position.y), 2);
+        overlay.circle(proj.x(node.position.x), proj.y(node.position.y), 2);
       }
       overlay.fill(color);
     }
+  };
 
+  const drawFrame = (p: ReturnType<typeof projection>) => {
     const view = viewport.getVisibleBounds();
     const vx = Math.max(0, Math.min(p.x(view.x), SIZE));
     const vy = Math.max(0, Math.min(p.y(view.y), SIZE));
@@ -169,16 +205,13 @@ export default function createMinimap(
   container.addChild(overlay, viewFrame);
   app.stage.addChild(container);
 
-  viewport.on("moved", draw);
-  viewport.on("zoomed", draw);
-  viewport.on("frame-end", draw);
+  // Checked every frame, but drawn only when something changed.
+  viewport.on("frame-end", onViewChange);
 
   const destroy = () => {
     if (fadeTimeout) clearTimeout(fadeTimeout);
     app.ticker.remove(fadeOut);
-    viewport.off("moved", draw);
-    viewport.off("zoomed", draw);
-    viewport.off("frame-end", draw);
+    viewport.off("frame-end", onViewChange);
     container.destroy({ children: true });
   };
 

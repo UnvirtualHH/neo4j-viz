@@ -11,6 +11,13 @@
     "fit": "Alles zeigen"
   },
   "cypher_editor": {
+    "lint": {
+      "at": "Zeile {{ line }}, Spalte {{ column }}:",
+      "unexpected": "Unerwartet: „{{ token }}“",
+      "incomplete": "Die Abfrage ist hier noch nicht zu Ende.",
+      "more": "+{{ count }} weitere",
+      "goTo": "Zur Stelle springen"
+    },
     "title": "Cypher Editor",
     "execute": "Query ausführen",
     "executing": "Am Arbeiten...",
@@ -76,6 +83,7 @@
     "typePlaceholder": "Neuer Typ"
   },
   "undo": {
+    "edit": "Änderungen an „{{ name }}“",
     "button": "Rückgängig",
     "nothing": "Nichts zum Rückgängigmachen",
     "done": "Rückgängig: {{ what }}",
@@ -216,6 +224,7 @@
     "tree": "Baum-Layout"
   },
   "legend": {
+    "secondary": "{{ label }} kommt nur als zusätzliches Label vor. Farbe und Größe richten sich nach dem ersten Label eines Knotens.",
     "edit": "Darstellung von {{ label }} ändern",
     "color": "Farbe",
     "customColor": "Eigene Farbe",

@@ -10,7 +10,13 @@ import {
 } from "../../graph/style";
 import { onClickOutside } from "../../utils/clickOutside";
 
-export type LegendEntry = { label: string; count: number; keys: string[] };
+export type LegendEntry = {
+  label: string;
+  count: number;
+  /** Nodes where this is the first label, the one that sets their look. */
+  primary: number;
+  keys: string[];
+};
 
 const hex = (color: number) => `#${color.toString(16).padStart(6, "0")}`;
 const SIZES: NodeSize[] = ["s", "m", "l"];
@@ -18,6 +24,8 @@ const SIZES: NodeSize[] = ["s", "m", "l"];
 /**
  * Labels in the current graph as colored chips. A click opens a small editor
  * for color, size and caption of that label (like in Neo4j Browser).
+ * Labels that only ever come second are listed too, dashed and without
+ * an editor: a node's look follows its first label.
  */
 export default function Legend(props: {
   entries: LegendEntry[];
@@ -56,22 +64,32 @@ export default function Legend(props: {
       <For each={props.entries}>
         {(entry) => (
           <div class="relative">
-            <button
-              type="button"
-              class="px-2 py-0.5 rounded-full text-xs font-medium shadow-sm border border-black/10 hover:brightness-110"
-              style={{
-                background: hex(style(entry.label).color),
-                color: hex(textColorFor(style(entry.label).color)),
-              }}
-              title={t("legend.edit", { label: entry.label })}
-              onClick={() =>
-                setOpen((current) =>
-                  current === entry.label ? null : entry.label
-                )
-              }
-            >
-              {entry.label} ({entry.count})
-            </button>
+            <Show when={entry.primary === 0}>
+              <span
+                class="inline-block px-2 py-0.5 rounded-full text-xs font-medium border border-dashed border-slate-400 text-slate-600 dark:text-slate-300"
+                title={t("legend.secondary", { label: entry.label })}
+              >
+                {entry.label} ({entry.count})
+              </span>
+            </Show>
+            <Show when={entry.primary > 0}>
+              <button
+                type="button"
+                class="px-2 py-0.5 rounded-full text-xs font-medium shadow-sm border border-black/10 hover:brightness-110"
+                style={{
+                  background: hex(style(entry.label).color),
+                  color: hex(textColorFor(style(entry.label).color)),
+                }}
+                title={t("legend.edit", { label: entry.label })}
+                onClick={() =>
+                  setOpen((current) =>
+                    current === entry.label ? null : entry.label
+                  )
+                }
+              >
+                {entry.label} ({entry.count})
+              </button>
+            </Show>
 
             <Show when={open() === entry.label}>
               <div class="absolute left-0 top-full mt-1 w-64 rounded-lg bg-white shadow-xl border border-gray-200 p-3 text-xs text-gray-700 space-y-3 dark:bg-slate-800 dark:text-gray-100 dark:border-slate-600">

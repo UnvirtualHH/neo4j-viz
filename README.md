@@ -9,7 +9,8 @@ the official [neo4j-driver](https://github.com/neo4j/neo4j-javascript-driver).
 
 ## Features
 
-- Cypher editor with syntax highlighting and schema-aware autocompletion
+- Cypher editor with syntax highlighting, schema-aware autocompletion,
+  problems marked while typing and parameter hints for functions
 - Graph view (WebGL via PixiJS) with force, radial and tree layouts,
   zoom, minimap and search
 - Per-label styling: color, size and caption, like Neo4j Browser

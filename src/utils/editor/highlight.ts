@@ -47,3 +47,31 @@ export const highlightCypher = (code: string): string => {
   result += escapeHtml(code.slice(lastIndex));
   return result.replace(/\n/g, "<br>");
 };
+
+/**
+ * The text again, invisible, with problems wrapped in underlined spans.
+ * It lies exactly over the highlighted text, so the wavy lines sit under
+ * the right characters. A problem at the very end (a query that stops
+ * too early) gets a blank to underline.
+ */
+export const lintLayerHtml = (
+  code: string,
+  marks: readonly { start: number; end: number; severity: string }[]
+): string => {
+  let result = "";
+  let lastIndex = 0;
+  for (const mark of marks) {
+    const start = Math.max(mark.start, lastIndex);
+    if (start > code.length) continue;
+    const end = Math.min(Math.max(mark.end, start + 1), code.length);
+    result += escapeHtml(code.slice(lastIndex, start));
+    const text = code.slice(start, end);
+    // A line break cannot carry an underline: mark a blank in its place.
+    const shown = !text || text === "\n" ? " " : escapeHtml(text);
+    result += `<span class="lint-${mark.severity}">${shown}</span>`;
+    if (text === "\n") result += "\n";
+    lastIndex = Math.max(end, lastIndex);
+  }
+  result += escapeHtml(code.slice(lastIndex));
+  return result.replace(/\n/g, "<br>");
+};
