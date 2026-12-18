@@ -40,6 +40,24 @@ test("creates a node with the + button and undoes it", async ({
   await expect.poll(() => app.counts().then((c) => c.nodes)).toBe(2);
 });
 
+test("keeps a dragged node where it is dropped", async ({ app }) => {
+  await app.run(`MATCH (n:${LABEL})-[r]-(m) RETURN n, r, m`, 2);
+  const from = await app.nodeAt(ben);
+  const drop = { x: from.x + 120, y: from.y + 80 };
+
+  const { mouse } = app.page;
+  await mouse.move(from.x, from.y);
+  await mouse.down();
+  await mouse.move(drop.x, drop.y, { steps: 8 });
+  await mouse.up();
+
+  // The layout (in its worker) runs on around the pinned node.
+  await app.settle();
+  const now = await app.nodeAt(ben);
+  expect(Math.abs(now.x - drop.x)).toBeLessThan(2);
+  expect(Math.abs(now.y - drop.y)).toBeLessThan(2);
+});
+
 test("links two nodes with Shift + drag", async ({ app, cypher }) => {
   await app.run(`MATCH (n:${LABEL}) RETURN n`, 2);
   const from = await app.nodeAt(ben);

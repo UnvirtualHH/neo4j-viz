@@ -1,20 +1,12 @@
 import {
-  forceCollide,
-  forceLink,
-  forceManyBody,
-  forceSimulation,
-  forceX,
-  forceY,
-  type Simulation,
-  type SimulationLinkDatum,
-} from "d3-force";
-import {
   Container,
   type FederatedPointerEvent,
   Graphics,
   type PointData,
 } from "pixi.js";
 import Edge from "./edge";
+import type { ForceLinkInput } from "./layout/force";
+import { createForceEngine, type ForceEngine } from "./layout/forceEngine";
 import { radialLayout, treeLayout } from "./layout/static";
 import {
   drawableRels,
@@ -51,8 +43,6 @@ export type NetworkGraphEvents = {
   /** The layout has come to rest (simulation cooled down or animation done). */
   onLayoutSettled?: () => void;
 };
-
-type Link = SimulationLinkDatum<Node>;
 
 const TWEEN_MS = 650;
 const DOUBLE_CLICK_MS = 260;
@@ -97,7 +87,11 @@ class NetworkGraph extends Container {
   #events: NetworkGraphEvents;
 
   #layout: LayoutType = "force";
-  #simulation: Simulation<Node, Link>;
+  /** The force layout, in a Web Worker where possible. */
+  #force: ForceEngine = createForceEngine();
+  /** The nodes in the order the force layout knows them. */
+  #forceOrder: Node[] = [];
+  #forceIndex = new Map<Node, number>();
   #simRunning = false;
   #settledReported = false;
   #tween: {
@@ -157,18 +151,6 @@ class NetworkGraph extends Container {
     );
     this.eventMode = "static";
     this.on("globalpointermove", this.#onPointerMove, this);
-
-    this.#simulation = forceSimulation<Node, Link>()
-      .force("link", forceLink<Node, Link>().distance(170).strength(0.5))
-      .force("charge", forceManyBody<Node>().strength(-750).distanceMax(1200))
-      .force(
-        "collide",
-        forceCollide<Node>((n) => n.radius + 22)
-      )
-      .force("x", forceX<Node>(0).strength(0.03))
-      .force("y", forceY<Node>(0).strength(0.03))
-      .alphaDecay(0.035)
-      .stop();
   }
 
   // ---------- data ----------
@@ -441,7 +423,7 @@ class NetworkGraph extends Container {
     // Sizes may have changed: let the collision force pick up new radii.
     this.#afterStructureChange();
     if (this.#layout === "force" && this.#nodes.size) {
-      this.#simulation.alpha(Math.max(this.#simulation.alpha(), 0.3));
+      this.#force.heat(0.3, true);
       this.#simRunning = true;
       this.#settledReported = true;
     }
@@ -667,17 +649,25 @@ class NetworkGraph extends Container {
       }
     } else if (this.#simRunning) {
       const n = this.#nodes.size;
-      this.#simulation.tick(n < 200 ? 3 : n < 800 ? 2 : 1);
-      this.#dirty = true;
-      const alpha = this.#simulation.alpha();
-      // Report "settled" once the picture has mostly converged, so the view
-      // can be fitted while the last small movements still run.
-      if (!this.#settledReported && alpha < SETTLED_ALPHA) {
-        this.#settledReported = true;
-        this.#events.onLayoutSettled?.();
-      }
-      if (alpha < this.#simulation.alphaMin() && !this.#drag) {
-        this.#simRunning = false;
+      const frame = this.#force.poll(n < 200 ? 3 : n < 800 ? 2 : 1);
+      if (frame) {
+        const { positions, alpha } = frame;
+        const dragged = this.#drag?.node;
+        this.#forceOrder.forEach((node, i) => {
+          if (node === dragged || node.destroyed) return;
+          node.position.set(positions[2 * i], positions[2 * i + 1]);
+        });
+        this.#dirty = true;
+        // Report "settled" once the picture has mostly converged, so the
+        // view can be fitted while the last small movements still run.
+        if (!this.#settledReported && alpha < SETTLED_ALPHA) {
+          this.#settledReported = true;
+          this.#events.onLayoutSettled?.();
+        }
+        if (alpha < this.#force.alphaMin && !this.#drag) {
+          this.#simRunning = false;
+          this.#force.pause();
+        }
       }
     }
 
@@ -760,10 +750,15 @@ class NetworkGraph extends Container {
   #runLayout(alpha: number) {
     this.#tween = null;
     this.#simRunning = false;
+    this.#force.pause();
     if (this.#nodes.size === 0) return;
 
     if (this.#layout === "force") {
-      this.#simulation.alpha(alpha).alphaTarget(0);
+      // Start from where the nodes are now (another layout may have moved
+      // them) and with the pins as they are.
+      this.#syncForce();
+      this.#force.alphaTarget(0);
+      this.#force.heat(alpha);
       this.#simRunning = true;
       this.#settledReported = false;
       return;
@@ -784,15 +779,33 @@ class NetworkGraph extends Container {
     this.#tween = { from, to, elapsed: 0 };
   }
 
+  /** Hands the force layout the nodes as they are now: places, pins, sizes. */
+  #syncForce() {
+    this.#forceOrder = this.getNodes();
+    this.#forceIndex = new Map(this.#forceOrder.map((n, i) => [n, i]));
+    const links: ForceLinkInput[] = [];
+    for (const edge of this.#edges.values()) {
+      if (edge.startNode === edge.endNode) continue;
+      const source = this.#forceIndex.get(edge.startNode);
+      const target = this.#forceIndex.get(edge.endNode);
+      if (source !== undefined && target !== undefined)
+        links.push([source, target]);
+    }
+    this.#force.setGraph(
+      this.#forceOrder.map((n) => ({
+        id: n.id,
+        x: n.x,
+        y: n.y,
+        fx: n.fx,
+        fy: n.fy,
+        radius: n.radius,
+      })),
+      links
+    );
+  }
+
   #afterStructureChange() {
-    const nodes = this.getNodes();
-    this.#simulation.nodes(nodes);
-    const links: Link[] = this.getEdges()
-      .filter((e) => e.startNode !== e.endNode)
-      .map((e) => ({ source: e.startNode, target: e.endNode }));
-    this.#simulation
-      .force<ReturnType<typeof forceLink<Node, Link>>>("link")
-      ?.links(links);
+    this.#syncForce();
     this.#assignBends();
     this.#dirty = true;
     this.#linesDirty = true;
@@ -1069,8 +1082,8 @@ class NetworkGraph extends Container {
       drag.node.cursor = "grabbing";
       drag.node.alpha = 0.85;
       if (this.#layout === "force") {
-        this.#simulation.alphaTarget(0.25);
-        if (this.#simulation.alpha() < 0.25) this.#simulation.alpha(0.25);
+        this.#force.alphaTarget(0.25);
+        this.#force.heat(0.25, true);
         this.#simRunning = true;
       }
     }
@@ -1081,6 +1094,8 @@ class NetworkGraph extends Container {
     // Pinned where it was dropped, like in Neo4j Browser.
     drag.node.fx = x;
     drag.node.fy = y;
+    const index = this.#forceIndex.get(drag.node);
+    if (index !== undefined) this.#force.pin(index, x, y);
     this.#dirty = true;
   }
 
@@ -1097,7 +1112,7 @@ class NetworkGraph extends Container {
       this.#suppressTap = true;
       drag.node.cursor = "pointer";
       drag.node.alpha = 1;
-      this.#simulation.alphaTarget(0);
+      this.#force.alphaTarget(0);
     }
   }
 
@@ -1139,8 +1154,8 @@ class NetworkGraph extends Container {
 
   override destroy(options?: Parameters<Container["destroy"]>[0]) {
     if (this.#pendingClick) clearTimeout(this.#pendingClick);
-    this.#simulation.stop();
-    this.#simulation.nodes([]);
+    this.#force.destroy();
+    this.#forceOrder = [];
     super.destroy(options);
   }
 }

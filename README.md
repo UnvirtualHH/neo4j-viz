@@ -13,7 +13,8 @@ the official [neo4j-driver](https://github.com/neo4j/neo4j-javascript-driver).
   problems marked while typing, parameter hints for functions and a
   formatter (the wand button or Shift+Alt+F)
 - Graph view (WebGL via PixiJS) with force, radial and tree layouts,
-  zoom, minimap and search
+  zoom, minimap and search; the force layout runs in a Web Worker, so the
+  page stays responsive while large graphs settle
 - Per-label styling: color, size and caption, like Neo4j Browser
 - Drill down: double-click a node to see it with its neighbours, step by
   step through the database; breadcrumbs, Backspace or the mouse's back
