@@ -209,6 +209,17 @@ Nachgelegt:
 - **Aktuelle Ansicht sichern**: dritter Umfang beim Sichern, genau die Knoten und Beziehungen, die der Graph gerade zeigt (über ihre Element-IDs), dazu das Schema ihrer Labels. Praktisch, um Ausschnitte zwischen Datenbanken zu kopieren oder Testdaten aufzuheben.
 - **Warnung vor großen Änderungen**: Enthält eine Abfrage `DELETE`, `SET` oder `REMOVE`, holt der Editor vor dem Ausführen den Plan (`EXPLAIN`, führt nichts aus) und liest die geschätzten Zeilen der löschenden und ändernden Operatoren (`src/utils/queryRisk.ts`). Ab etwa 25 gelöschten oder 250 geänderten Elementen fragt er: abbrechen, ausführen oder erst die ganze Datenbank sichern und dann ausführen. Damit die Frage nicht nervt: kleine Änderungen, reine Leseabfragen und `CREATE`/`MERGE` fragen nie, dieselbe Abfrage wird nur einmal gefragt, „In dieser Sitzung nicht mehr fragen“ und ein Schalter in den Einstellungen. Der Dialog wird erst bei Bedarf geladen.
 
+### Ausliefern ✅ erledigt
+
+Ein Versions-Tag (`v0.4.0`) liefert alles aus, nachdem alle Prüfungen samt Browser-Tests durch sind (`.github/workflows/release.yml`):
+
+- **GitHub Pages**: <https://unvirtualhh.github.io/neo4j-viz/>. Der Build nutzt relative Pfade und läuft deshalb unter jedem Pfad. Weil Pages keine Header setzen kann, steht die Sicherheitsrichtlinie (CSP) zusätzlich als Meta-Tag im HTML. Über HTTPS lässt der Browser nur verschlüsselte Verbindungen zu anderen Rechnern zu; der Verbindungsdialog weist darauf hin.
+- **Docker-Image** auf ghcr.io (`0.4.0`, `0.4`, `latest`), für amd64 und arm64.
+- **Desktop-App** mit Tauri (`src-tauri/`, `.github/workflows/desktop.yml`): dieselbe Web-App in einem eigenen Fenster, ohne eigenen nativen Code, ohne HTTPS-Einschränkungen. Windows-Installer, eine dmg für Apple Silicon und Intel (ad hoc signiert), AppImage und deb. Gebaut wird auf GitHub, auch für jeden Pull Request, der die App berührt.
+- **GitHub-Release** mit dem Abschnitt aus `CHANGELOG.md` als Text, den Desktop-Installern und der Web-App als Zip.
+
+Offen: Die Desktop-Builds sind nicht signiert (Windows warnt, macOS fragt einmal). Eine echte Signatur bräuchte ein Code-Signing-Zertifikat bzw. einen Apple-Developer-Account. Die Mac- und Linux-Builds sind nur auf GitHub gebaut, aber noch nicht auf echten Rechnern ausprobiert.
+
 ## 5. Risiken und offene Punkte
 
 - ~~**lucide-solid** deklariert als Peer-Dependency noch `solid-js ^1.4.7`.~~ Eingetreten: läuft nicht mit Solid 2, gelöst über eigene Icon-Komponente (siehe Phase 2). Wenn lucide-solid Solid 2 unterstützt, kann man zurückwechseln.
