@@ -2,7 +2,7 @@
 name = "neo4j-viz"
 version = "0.0.0" # the app version comes from package.json via tauri.conf.json
 description = "Neo4j graph explorer"
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
 repository = "https://github.com/UnvirtualHH/neo4j-viz"
 edition = "2024"
 rust-version = "1.92"

@@ -3,6 +3,12 @@
 What changed from version to version. The newest version comes first.
 A release takes its notes from its section here.
 
+## Unreleased
+
+- New license: PolyForm Noncommercial 1.0.0 (see LICENSE.md) instead of
+  MIT. Free for any noncommercial use; commercial use needs a separate
+  license.
+
 ## 0.4.0
 
 ### New

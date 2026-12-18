@@ -218,7 +218,14 @@ GitHub build it: `.github/workflows/desktop.yml` runs for pull requests
 that touch the app (`src-tauri/`, `package.json`) and on demand (Actions →
 Desktop → Run workflow), and attaches the installers to the run.
 
-## Roadmap
+## License
 
-See [MODERNISIERUNG.md](MODERNISIERUNG.md) (German) for the modernisation plan,
-including the move to Solid 2.
+[PolyForm Noncommercial 1.0.0](LICENSE.md): free to use, change and share
+for any noncommercial purpose, such as personal use, study, research,
+hobby projects, and use by schools, charities and public bodies.
+Commercial use, including use inside a company and selling or bundling the
+app or code, needs a separate license: please
+[open an issue](https://github.com/UnvirtualHH/neo4j-viz/issues) to ask.
+
+neo4j-viz is an independent project, not made or endorsed by Neo4j, Inc.
+Neo4j is a trademark of Neo4j, Inc.
