@@ -126,7 +126,11 @@
     "failed": "Verbindung fehlgeschlagen. Bitte prüfen.",
     "unknownServer": "unbekannter Server",
     "database": "Datenbank",
-    "defaultDatabase": "Standard"
+    "defaultDatabase": "Standard",
+    "hint": {
+      "needsTls": "Diese Seite läuft über HTTPS: Der Browser erlaubt dann nur verschlüsselte Verbindungen. Nimm bolt+s:// oder neo4j+s:// (der Server braucht dafür ein Zertifikat).",
+      "localFromHttps": "Ein lokaler Server von einer HTTPS-Seite aus: Manche Browser fragen erst, ob die Seite aufs lokale Netzwerk zugreifen darf."
+    }
   },
   "dialog": {
     "confirm": "Bestätigen",

@@ -1,6 +1,6 @@
 {
   "name": "neo4j-viz",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Browser-based Neo4j graph explorer built with SolidJS and PixiJS",
   "private": true,
   "type": "module",

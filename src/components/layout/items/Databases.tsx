@@ -12,6 +12,7 @@ import {
   serverInfo,
 } from "../../../store/connection";
 import { onClickOutside } from "../../../utils/clickOutside";
+import { connectionHint } from "../../../utils/connectionHint";
 import { Database, LogOut, Plug, Server, User } from "../../icons";
 
 const Databases = (props: { onClose: () => void }) => {
@@ -23,6 +24,7 @@ const Databases = (props: { onClose: () => void }) => {
   const [username, setUsername] = createSignal(last?.user ?? "neo4j");
   const [password, setPassword] = createSignal("");
   const [error, setError] = createSignal<string | null>(null);
+  const hint = () => connectionHint(uri());
 
   const connect = async () => {
     try {
@@ -101,47 +103,68 @@ const Databases = (props: { onClose: () => void }) => {
           </div>
         }
       >
-        <h3 class="text-sm font-semibold mb-3 text-gray-700">
-          {t("connection.title")}
-        </h3>
-        <input
-          class="w-full mb-2 px-3 py-2 rounded border border-gray-300 text-sm"
-          placeholder={t("connection.uri")}
-          value={uri()}
-          onInput={(e) => setUri(e.currentTarget.value)}
-        />
-        <input
-          class="w-full mb-2 px-3 py-2 rounded border border-gray-300 text-sm"
-          placeholder={t("connection.user")}
-          value={username()}
-          onInput={(e) => setUsername(e.currentTarget.value)}
-        />
-        <input
-          type="password"
-          class="w-full mb-3 px-3 py-2 rounded border border-gray-300 text-sm"
-          placeholder={t("connection.password")}
-          value={password()}
-          onInput={(e) => setPassword(e.currentTarget.value)}
-        />
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void connect();
+          }}
+        >
+          <h3 class="text-sm font-semibold mb-3 text-gray-700">
+            {t("connection.title")}
+          </h3>
+          <input
+            class="w-full mb-2 px-3 py-2 rounded border border-gray-300 text-sm"
+            placeholder={t("connection.uri")}
+            aria-label={t("connection.uri")}
+            value={uri()}
+            onInput={(e) => setUri(e.currentTarget.value)}
+          />
+          <Show when={hint()}>
+            {(kind) => (
+              <p
+                class="text-xs text-amber-700 mb-2"
+                data-testid="connection-hint"
+              >
+                {t(`connection.hint.${kind()}`)}
+              </p>
+            )}
+          </Show>
+          <input
+            class="w-full mb-2 px-3 py-2 rounded border border-gray-300 text-sm"
+            placeholder={t("connection.user")}
+            aria-label={t("connection.user")}
+            autocomplete="username"
+            value={username()}
+            onInput={(e) => setUsername(e.currentTarget.value)}
+          />
+          <input
+            type="password"
+            class="w-full mb-3 px-3 py-2 rounded border border-gray-300 text-sm"
+            placeholder={t("connection.password")}
+            aria-label={t("connection.password")}
+            autocomplete="current-password"
+            value={password()}
+            onInput={(e) => setPassword(e.currentTarget.value)}
+          />
 
-        {error() && <div class="text-red-600 text-sm mb-2">{error()}</div>}
+          {error() && <div class="text-red-600 text-sm mb-2">{error()}</div>}
 
-        <div class="flex justify-end gap-2 text-sm">
-          <button
-            type="button"
-            onClick={props.onClose}
-            class="text-gray-500 hover:text-gray-700"
-          >
-            {t("connection.cancel")}
-          </button>
-          <button
-            type="button"
-            onClick={connect}
-            class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded"
-          >
-            {t("connection.connect")}
-          </button>
-        </div>
+          <div class="flex justify-end gap-2 text-sm">
+            <button
+              type="button"
+              onClick={props.onClose}
+              class="text-gray-500 hover:text-gray-700"
+            >
+              {t("connection.cancel")}
+            </button>
+            <button
+              type="submit"
+              class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded"
+            >
+              {t("connection.connect")}
+            </button>
+          </div>
+        </form>
       </Show>
     </div>
   );
