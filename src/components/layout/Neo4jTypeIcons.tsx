@@ -35,3 +35,31 @@ export const neo4jTypeIcons: Record<
   null: () => <Type size={16} />,
   any: () => <Type size={16} />,
 };
+
+/**
+ * Text colour per kind of value, so the type is seen at a glance: text,
+ * numbers, yes/no, dates and times, places, collections. Light shades,
+ * readable on the dark dialogs.
+ */
+export const neo4jTypeColors: Record<
+  Neo4jValueType | "id" | "elementId" | "any",
+  string
+> = {
+  string: "text-sky-300",
+  integer: "text-amber-300",
+  float: "text-amber-300",
+  boolean: "text-violet-300",
+  date: "text-emerald-300",
+  time: "text-emerald-300",
+  localTime: "text-emerald-300",
+  dateTime: "text-emerald-300",
+  localDateTime: "text-emerald-300",
+  duration: "text-emerald-300",
+  point: "text-rose-300",
+  map: "text-teal-300",
+  list: "text-teal-300",
+  id: "text-slate-400",
+  elementId: "text-slate-400",
+  null: "text-slate-400",
+  any: "text-slate-400",
+};

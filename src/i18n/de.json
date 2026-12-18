@@ -28,13 +28,16 @@
     "connectionFailed": "Verbindung konnte nicht hergestellt werden."
   },
   "properties_dialog": {
+    "copied": "Kopiert ✓",
+    "false": "Falsch",
+    "copy_id": "ID kopieren",
+    "delete_node": "Knoten löschen",
+    "delete_relationship": "Beziehung löschen",
+    "unsaved": "{{ count }} ungespeichert",
     "copy_property": "Kopieren",
-    "read_only": "Nur Lesen",
     "click_to_edit": "Klicken zum Bearbeiten",
     "delete_property": "Eigenschaft löschen",
-    "title": "Eigenschaften",
     "add_property": "Eigenschaft hinzufügen",
-    "close_add_form": "Formular schließen",
     "no_properties": "Keine Eigenschaften vorhanden",
     "confirm_delete": "Willst du dieses Element wirklich löschen?",
     "delete_failed": "Löschen fehlgeschlagen",
@@ -91,6 +94,8 @@
     "true": "Wahr",
     "add": "Eigenschaft hinzufügen",
     "keyExists": "Schlüssel existiert bereits.",
+    "keyMissing": "Bitte einen Schlüssel eingeben.",
+    "invalid": "Kein gültiger Wert für „{{ type }}“.",
     "groups": {
       "simple": "Einfach",
       "temporal": "Zeit",

@@ -28,13 +28,16 @@
     "connectionFailed": "Could not establish a connection."
   },
   "properties_dialog": {
+    "copied": "Copied ✓",
+    "false": "False",
+    "copy_id": "Copy ID",
+    "delete_node": "Delete node",
+    "delete_relationship": "Delete relationship",
+    "unsaved": "{{ count }} unsaved",
     "copy_property": "Copy",
-    "read_only": "Read Only",
     "click_to_edit": "Click to Edit",
     "delete_property": "Delete Property",
-    "title": "Properties",
     "add_property": "Add property",
-    "close_add_form": "Close form",
     "no_properties": "No properties",
     "confirm_delete": "Do you really want to delete this element?",
     "delete_failed": "Deleting failed",
@@ -91,6 +94,8 @@
     "true": "True",
     "add": "Add property",
     "keyExists": "Key already exists.",
+    "keyMissing": "Please enter a key.",
+    "invalid": "Not a valid value for “{{ type }}”.",
     "groups": {
       "simple": "Simple",
       "temporal": "Temporal",
