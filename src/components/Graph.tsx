@@ -1,4 +1,4 @@
-import { Application } from "pixi.js";
+import { Application, type Container, type PointData } from "pixi.js";
 import { Viewport } from "pixi-viewport";
 import {
   type Component,
@@ -8,26 +8,35 @@ import {
   Show,
 } from "solid-js";
 import { useAppContext } from "../AppContext";
-import type Edge from "../graph/edge";
-import type { GraphData } from "../graph/model";
+import Edge from "../graph/edge";
+import { emptyGraph, type GraphData } from "../graph/model";
 import NetworkGraph, { type LayoutType } from "../graph/networkgraph";
-import type Node from "../graph/node";
+import Node from "../graph/node";
 import { captionFor, graphTheme, renderResolution } from "../graph/style";
 import {
+  createNode,
+  createRelationship,
+  deleteByElementId,
+  getFullSchema,
   getNeighbours,
+  splitLabels,
   updateNodeProperties,
   updateRelationshipProperties,
 } from "../service/cypher";
 import { useSetting } from "../store/settings";
 import { isDark } from "../store/theme";
 import debounce from "../utils/debounce";
+import ConfirmDialog from "./dialog/ConfirmDialog";
 import Breadcrumbs from "./graph/Breadcrumbs";
 import ExportControl from "./graph/ExportControl";
+import GraphMenu, { type GraphMenuItem } from "./graph/GraphMenu";
 import LayoutSwitcher from "./graph/LayoutSwitcher";
 import Legend, { type LegendEntry } from "./graph/Legend";
 import createMinimap, { type Minimap } from "./graph/minimap";
 import PropertiesDialog from "./graph/PropertiesDialog";
+import QuickForm from "./graph/QuickForm";
 import ZoomControl from "./graph/ZoomControl";
+import { LayoutList, Orbit, Plus, Trash, Workflow } from "./icons";
 import Search from "./search/Search";
 
 const MIN_ZOOM = 0.1;
@@ -55,6 +64,20 @@ type Inspected = {
   data: Record<string, unknown>;
 };
 
+type ScreenPoint = { x: number; y: number };
+
+/** Right-click menu: where, and on what (null: empty space). */
+type MenuState = {
+  at: ScreenPoint;
+  world: PointData;
+  target: Node | Edge | null;
+};
+
+/** The small form for a new node, or for the type of a new relationship. */
+type FormState =
+  | { kind: "node"; at: ScreenPoint; world: PointData }
+  | { kind: "link"; at: ScreenPoint; from: Node; to: Node };
+
 const Graph: Component<{ data: GraphData }> = (props) => {
   const { t } = useAppContext();
   const [selectedLayout, setSelectedLayout] = createSignal<LayoutType>("force");
@@ -64,6 +87,15 @@ const Graph: Component<{ data: GraphData }> = (props) => {
   const [matchIndex, setMatchIndex] = createSignal<number | null>(null);
   const [zoomLevel, setZoomLevel] = createSignal(1);
   const [inspected, setInspected] = createSignal<Inspected | null>(null);
+  const [menu, setMenu] = createSignal<MenuState | null>(null);
+  const [form, setForm] = createSignal<FormState | null>(null);
+  const [linking, setLinking] = createSignal(false);
+  const [toDelete, setToDelete] = createSignal<Inspected | null>(null);
+  /** Labels and relationship types in the database, offered while typing. */
+  const [schema, setSchema] = createSignal({
+    labels: [] as string[],
+    types: [] as string[],
+  });
   const [notice, setNotice] = createSignal<string | null>(null);
   const [legend, setLegend] = createSignal<LegendEntry[]>([]);
   /**
@@ -101,6 +133,8 @@ const Graph: Component<{ data: GraphData }> = (props) => {
     onNodeDoubleClick: (node, { shift }) =>
       shift ? expand(node) : drillInto(node),
     onEdgeClick: (edge) => inspectEdge(edge),
+    onLink: (from, to, at) => openLinkForm(from, to, at),
+    onLinking: setLinking,
     onLayoutSettled: () => {
       if (fitPending) {
         fitPending = false;
@@ -195,20 +229,26 @@ const Graph: Component<{ data: GraphData }> = (props) => {
 
   // ---------- interaction ----------
 
+  const nodeItem = (node: Node): Inspected => ({
+    kind: "node",
+    id: node.id,
+    title: node.model.labels.join(", ") || "Node",
+    labels: node.model.labels,
+    data: node.model.properties,
+  });
+
   function inspectNode(node: Node) {
     graph.select(node.id);
-    setInspected({
-      kind: "node",
-      id: node.id,
-      title: node.model.labels.join(", ") || "Node",
-      labels: node.model.labels,
-      data: node.model.properties,
-    });
+    setInspected(nodeItem(node));
   }
 
   function inspectEdge(edge: Edge) {
     graph.select(edge.id);
-    setInspected({
+    setInspected(edgeItem(edge));
+  }
+
+  function edgeItem(edge: Edge): Inspected {
+    return {
       kind: "relationship",
       id: edge.id,
       title: edge.model.type,
@@ -218,7 +258,7 @@ const Graph: Component<{ data: GraphData }> = (props) => {
         return end ? captionFor(end.model) : "?";
       }) as [string, string],
       data: edge.model.properties,
-    });
+    };
   }
 
   async function expand(node: Node) {
@@ -322,6 +362,197 @@ const Graph: Component<{ data: GraphData }> = (props) => {
 
   const goBack = () => goToLevel(trail().length - 2);
 
+  // ---------- creating and linking ----------
+
+  async function loadSchema() {
+    try {
+      const found = await getFullSchema();
+      setSchema({ labels: found.labels, types: found.relationshipTypes });
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  const failed = (err: unknown) => {
+    console.error(err);
+    return t("edit.failed", {
+      message: err instanceof Error ? err.message : String(err),
+    });
+  };
+
+  function openNodeForm(at: ScreenPoint, world: PointData) {
+    graph.cancelLink();
+    void loadSchema();
+    setForm({ kind: "node", at, world });
+  }
+
+  /** "+" button: a new node in the middle of the view. */
+  function newNodeInView() {
+    if (!viewport) return;
+    const center = viewport.center;
+    openNodeForm(
+      { x: window.innerWidth / 2 - 140, y: window.innerHeight / 2 - 80 },
+      graph.toLocal(viewport.toGlobal(center))
+    );
+  }
+
+  function openLinkForm(from: Node, to: Node, at: ScreenPoint) {
+    void loadSchema();
+    setForm({ kind: "link", at, from, to });
+  }
+
+  async function submitNode(
+    values: Record<string, string>,
+    world: PointData
+  ): Promise<string | undefined> {
+    const labels = splitLabels(values.labels ?? "");
+    if (labels.length === 0) return t("edit.labelMissing");
+    const name = values.name?.trim();
+    try {
+      const model = await createNode(labels, name ? { name } : {});
+      graph.addNodeAt(model, world);
+      trail().at(-1)?.data.nodes.set(model.id, model);
+      refreshLegend();
+      minimap?.draw();
+      setForm(null);
+      flash(t("edit.nodeCreated"));
+      const node = graph.getNode(model.id);
+      if (node) inspectNode(node);
+    } catch (err) {
+      return failed(err);
+    }
+  }
+
+  async function submitLink(
+    values: Record<string, string>,
+    from: Node,
+    to: Node
+  ): Promise<string | undefined> {
+    const type = values.type?.trim();
+    if (!type) return t("edit.typeMissing");
+    try {
+      const rel = await createRelationship(from.id, to.id, type);
+      const data = emptyGraph();
+      data.rels.set(rel.id, rel);
+      graph.addData(data);
+      trail().at(-1)?.data.rels.set(rel.id, rel);
+      minimap?.draw();
+      setForm(null);
+      flash(t("edit.relCreated"));
+    } catch (err) {
+      return failed(err);
+    }
+  }
+
+  async function confirmDelete(item: Inspected) {
+    setToDelete(null);
+    try {
+      await deleteByElementId(item.kind, item.id);
+      if (inspected()?.id === item.id) setInspected(null);
+      graph.select(null);
+      removeItem(item);
+      flash(t("edit.deleted"));
+    } catch (err) {
+      flash(failed(err));
+    }
+  }
+
+  /** Right-click on the canvas: what is under the mouse decides the menu. */
+  function openMenu(event: MouseEvent) {
+    event.preventDefault();
+    if (graph.linking) {
+      graph.cancelLink();
+      return;
+    }
+    let hit: Container | null = pixiApp.renderer.events.rootBoundary.hitTest(
+      event.offsetX,
+      event.offsetY
+    );
+    let target: Node | Edge | null = null;
+    while (hit) {
+      if (hit instanceof Node || hit instanceof Edge) {
+        target = hit;
+        break;
+      }
+      hit = hit.parent;
+    }
+    setForm(null);
+    setMenu({
+      at: { x: event.clientX, y: event.clientY },
+      world: graph.toLocal({ x: event.offsetX, y: event.offsetY }),
+      target,
+    });
+  }
+
+  function menuItems(state: MenuState): GraphMenuItem[] {
+    const target = state.target;
+    if (target instanceof Node) {
+      return [
+        {
+          label: t("edit.properties"),
+          icon: <LayoutList size={14} />,
+          onSelect: () => inspectNode(target),
+        },
+        {
+          label: t("edit.connect"),
+          icon: <Workflow size={14} />,
+          onSelect: () => graph.startLink(target, { at: state.world }),
+        },
+        {
+          label: t("edit.expand"),
+          icon: <Orbit size={14} />,
+          onSelect: () => expand(target),
+        },
+        {
+          label: t("edit.delete"),
+          icon: <Trash size={14} />,
+          danger: true,
+          onSelect: () => setToDelete(nodeItem(target)),
+        },
+      ];
+    }
+    if (target instanceof Edge) {
+      return [
+        {
+          label: t("edit.properties"),
+          icon: <LayoutList size={14} />,
+          onSelect: () => inspectEdge(target),
+        },
+        {
+          label: t("edit.delete"),
+          icon: <Trash size={14} />,
+          danger: true,
+          onSelect: () => setToDelete(edgeItem(target)),
+        },
+      ];
+    }
+    return [
+      {
+        label: t("edit.newNodeHere"),
+        icon: <Plus size={14} />,
+        onSelect: () => openNodeForm(state.at, state.world),
+      },
+    ];
+  }
+
+  const menuTitle = (state: MenuState) =>
+    state.target instanceof Node
+      ? captionFor(state.target.model)
+      : state.target instanceof Edge
+        ? state.target.model.type
+        : undefined;
+
+  const deleteQuestion = (item: Inspected) =>
+    item.kind === "node"
+      ? t("edit.deleteNode", {
+          name: captionFor({
+            id: item.id,
+            labels: item.labels,
+            properties: item.data,
+          }),
+        })
+      : t("edit.deleteRel", { name: item.title });
+
   async function saveProperties(
     item: Inspected,
     updates: Record<string, unknown>,
@@ -344,6 +575,19 @@ const Graph: Component<{ data: GraphData }> = (props) => {
   function removeItem(item: Inspected) {
     if (item.kind === "node") graph.removeNode(item.id);
     else graph.removeEdge(item.id);
+    // Gone from every level of the drill-down path too, so going back
+    // does not bring it back.
+    for (const { data } of trail()) {
+      if (item.kind === "relationship") {
+        data.rels.delete(item.id);
+        continue;
+      }
+      data.nodes.delete(item.id);
+      for (const [id, rel] of data.rels) {
+        if (rel.startId === item.id || rel.endId === item.id)
+          data.rels.delete(id);
+      }
+    }
     refreshLegend();
     minimap?.draw();
   }
@@ -386,7 +630,11 @@ const Graph: Component<{ data: GraphData }> = (props) => {
     viewport.moveCenter(0, 0);
     viewport.addChild(graph);
     viewport.on("clicked", (e) => {
-      // A click on empty space closes the selection.
+      // A click on empty space ends drawing a link, or closes the selection.
+      if (e.event.target === viewport && graph.linking) {
+        graph.cancelLink();
+        return;
+      }
       if (e.event.target === viewport) {
         graph.select(null);
         setInspected(null);
@@ -414,6 +662,14 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       { signal, passive: false }
     );
     window.addEventListener("resize", resize, { signal });
+    canvasRef.addEventListener("contextmenu", openMenu, { signal });
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape" && graph.linking) graph.cancelLink();
+      },
+      { signal }
+    );
 
     // Back in the drill-down path: Backspace or Alt+Left (not while typing),
     // and the mouse's back button.
@@ -535,6 +791,87 @@ const Graph: Component<{ data: GraphData }> = (props) => {
         matchIndex={matchIndex()}
       />
       <canvas class="w-dvw h-dvh" ref={canvasRef} />
+
+      <Show when={ready()}>
+        <div class="absolute top-[136px] left-3 z-50 flex flex-col bg-white/90 rounded-md shadow p-1">
+          <button
+            type="button"
+            class="w-8 h-8 flex items-center justify-center rounded bg-gray-100 hover:bg-gray-200 text-gray-700"
+            title={t("edit.newNodeHint")}
+            onClick={newNodeInView}
+          >
+            <Plus size={18} stroke-width={1.5} />
+          </button>
+        </div>
+      </Show>
+
+      <Show when={linking()}>
+        <div class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-blue-600 px-3 py-1.5 text-xs text-white shadow">
+          {t("edit.connectHint")}
+        </div>
+      </Show>
+
+      <Show when={menu()} keyed>
+        {(state) => (
+          <GraphMenu
+            at={state.at}
+            title={menuTitle(state)}
+            items={menuItems(state)}
+            onClose={() => setMenu(null)}
+          />
+        )}
+      </Show>
+
+      <Show when={form()} keyed>
+        {(state) =>
+          state.kind === "node" ? (
+            <QuickForm
+              at={state.at}
+              title={t("edit.newNode")}
+              fields={[
+                {
+                  name: "labels",
+                  placeholder: t("edit.labels"),
+                  suggestions: schema().labels,
+                },
+                { name: "name", placeholder: t("edit.name") },
+              ]}
+              submitLabel={t("edit.create")}
+              cancelLabel={t("dialog.cancel")}
+              onSubmit={(values) => submitNode(values, state.world)}
+              onCancel={() => setForm(null)}
+            />
+          ) : (
+            <QuickForm
+              at={state.at}
+              title={t("edit.newRelationship")}
+              subtitle={`${captionFor(state.from.model)} → ${captionFor(state.to.model)}`}
+              fields={[
+                {
+                  name: "type",
+                  placeholder: t("edit.relType"),
+                  suggestions: schema().types,
+                  mono: true,
+                },
+              ]}
+              submitLabel={t("edit.create")}
+              cancelLabel={t("dialog.cancel")}
+              onSubmit={(values) => submitLink(values, state.from, state.to)}
+              onCancel={() => setForm(null)}
+            />
+          )
+        }
+      </Show>
+
+      <Show when={toDelete()} keyed>
+        {(item) => (
+          <ConfirmDialog
+            message={deleteQuestion(item)}
+            onCancel={() => setToDelete(null)}
+            onConfirm={() => confirmDelete(item)}
+          />
+        )}
+      </Show>
 
       <Show when={notice()}>
         {(text) => (

@@ -19,6 +19,10 @@ the official [neo4j-driver](https://github.com/neo4j/neo4j-javascript-driver).
 - Multiple databases (choose one in the connection dialog)
 - Table view for non-graph results
 - Inspect, edit and delete nodes and relationships
+- Create nodes and connect them right in the graph: right-click for a
+  context menu (create a node at that spot, connect, load neighbours,
+  delete), the "+" button, or Shift+drag from one node to another to
+  draw a relationship
 - Query history and favorites, stored locally in the browser
 - Export as PNG or SVG
 - German and English UI, light and dark theme

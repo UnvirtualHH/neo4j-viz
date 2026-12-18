@@ -4,6 +4,8 @@ import {
   countBy,
   emptyGraph,
   type GraphData,
+  type GraphNode,
+  type GraphRel,
   isNodeLike,
   isRelLike,
 } from "../graph/model";
@@ -258,4 +260,73 @@ export async function deleteByElementId(
       ? "MATCH (n) WHERE elementId(n) = $id DETACH DELETE n"
       : "MATCH ()-[r]->() WHERE elementId(r) = $id DELETE r";
   await runCypherQuery(query, { id: elementId }, { recordHistory: false });
+}
+
+// ========== Create ==========
+
+/**
+ * A label or relationship type as a quoted Cypher name. Backticks inside
+ * are doubled, so any text is safe to put into a query: labels and types
+ * cannot be passed as parameters in every Neo4j version.
+ */
+export function quoteName(name: string): string {
+  return `\`${name.replaceAll("`", "``")}\``;
+}
+
+/** "Person, Author" or "Person:Author" → ["Person", "Author"], without blanks and repeats. */
+export function splitLabels(text: string): string[] {
+  const labels = text
+    .split(/[,:]/)
+    .map((label) => label.trim())
+    .filter(Boolean);
+  return [...new Set(labels)];
+}
+
+export function createNodeQuery(labels: readonly string[]): string {
+  const names = labels.map((label) => `:${quoteName(label)}`).join("");
+  return `CREATE (n${names}) SET n = $props RETURN n`;
+}
+
+export function createRelationshipQuery(type: string): string {
+  return [
+    "MATCH (a) WHERE elementId(a) = $startId",
+    "MATCH (b) WHERE elementId(b) = $endId",
+    `CREATE (a)-[r:${quoteName(type)}]->(b)`,
+    "SET r = $props",
+    "RETURN a, r, b",
+  ].join("\n");
+}
+
+/** Creates a node and returns it as the graph shows it. */
+export async function createNode(
+  labels: readonly string[],
+  props: Params = {}
+): Promise<GraphNode> {
+  if (labels.length === 0) throw new Error("A node needs a label");
+  const result = await runCypherQuery(
+    createNodeQuery(labels),
+    { props },
+    { recordHistory: false }
+  );
+  const node = [...result.graph.nodes.values()][0];
+  if (!node) throw new Error("Node was not created");
+  return node;
+}
+
+/** Creates a relationship between two existing nodes. */
+export async function createRelationship(
+  startId: string,
+  endId: string,
+  type: string,
+  props: Params = {}
+): Promise<GraphRel> {
+  if (!type.trim()) throw new Error("A relationship needs a type");
+  const result = await runCypherQuery(
+    createRelationshipQuery(type.trim()),
+    { startId, endId, props },
+    { recordHistory: false }
+  );
+  const rel = [...result.graph.rels.values()][0];
+  if (!rel) throw new Error("Relationship was not created");
+  return rel;
 }
