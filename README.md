@@ -32,9 +32,12 @@ the official [neo4j-driver](https://github.com/neo4j/neo4j-javascript-driver).
   a deleted node comes back with its properties and relationships
 - Query history and favorites, stored locally in the browser
 - Export as PNG or SVG
-- Backup and restore (see below): save a database, or only some labels,
+- Backup and restore (see below): save a database, some labels or what
+  the graph shows,
   to a file and load it back, on any edition and on Aura; plus the
   matching `neo4j-admin` commands for a real server backup
+- A warning before a query deletes or changes a lot, with "back up and
+  run"
 - German and English UI, light and dark theme
 
 ## Getting started
@@ -75,7 +78,8 @@ The database button with the arrow in the bottom bar opens a wizard with
 three tabs:
 
 - **Back up** writes data and schema (constraints, indexes) to a file,
-  the whole database or only nodes with chosen labels. It works over the
+  the whole database, only nodes with chosen labels, or just what the
+  graph shows at the moment. It works over the
   normal connection, so also with Community Edition and Aura, where
   `neo4j-admin backup` is not available. Files are JSON Lines, gzipped by
   default; property values keep their exact type (integers, floats, dates
@@ -92,11 +96,20 @@ three tabs:
 Not included in the file: users, roles and server settings. Neo4j offers
 no frozen snapshot over a connection, so back up while nobody writes.
 
+Before the editor runs a query that deletes or changes anything, it asks
+Neo4j for the plan (`EXPLAIN`, which runs nothing) and reads how many
+nodes and relationships would be hit. From about 25 deleted or 250
+changed it asks first: cancel, run, or back up the whole database and
+then run. Small changes and queries that only read or add never ask.
+"Don't ask again in this session" and a switch in the settings turn it
+off.
+
 ## Browser tests
 
 `e2e/` holds Playwright tests that use the app the way a person does:
 running queries, the editor's hints and formatter, creating, linking,
-editing and deleting nodes, undo, and backup and restore. They need a running Neo4j:
+editing and deleting nodes, undo, backup and restore, and the warning
+before large changes. They need a running Neo4j:
 
 ```sh
 pnpm exec playwright install chromium   # once

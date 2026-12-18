@@ -28,7 +28,25 @@ export const BACKUP_FORMAT = "neo4j-viz-backup";
 export const BACKUP_VERSION = 1;
 
 export type BackupScope =
-  { kind: "all" } | { kind: "labels"; labels: string[] };
+  | { kind: "all" }
+  | { kind: "labels"; labels: string[] }
+  /** What the graph shows: these nodes and relationships, by element id. */
+  | {
+      kind: "view";
+      nodes: string[];
+      relationships: string[];
+      /** The nodes' labels, for picking the schema. */
+      labels: string[];
+    };
+
+/** The scope as the header keeps it: without the view's ids. */
+export type HeaderScope =
+  | { kind: "all" }
+  | { kind: "labels"; labels: string[] }
+  | { kind: "view"; labels: string[] };
+
+export const headerScope = (scope: BackupScope): HeaderScope =>
+  scope.kind === "view" ? { kind: "view", labels: scope.labels } : scope;
 
 export type HeaderRecord = {
   type: "header";
@@ -36,7 +54,7 @@ export type HeaderRecord = {
   version: number;
   created: string;
   source: { server: string | null; database: string | null };
-  scope: BackupScope;
+  scope: HeaderScope;
   /** Counted before the export; the end record has what was written. */
   counts: { nodes: number; relationships: number };
 };

@@ -210,7 +210,8 @@
       "light": "Light",
       "dark": "Dark",
       "system": "Match system"
-    }
+    },
+    "warnBeforeChanges": "Warn before large changes"
   },
   "nav": {
     "query": "Query",
@@ -275,7 +276,9 @@
       "failed": "The backup failed: {{ message }}",
       "unsupported": "The property “{{ key }}” has a type the backup does not know yet.",
       "cancelled": "Cancelled. The file is incomplete and can be deleted.",
-      "again": "New backup"
+      "again": "New backup",
+      "scopeView": "Only what the graph shows right now",
+      "scopeViewEmpty": "Only what the graph shows right now (empty at the moment)"
     },
     "import": {
       "intro": "Loads a backup file of this app into the database “{{ database }}”.",
@@ -320,7 +323,8 @@
       "cancelled": "The restore was cancelled.",
       "partial": "What was loaded until then is marked and can be removed again.",
       "undoPartial": "Remove what was loaded",
-      "showGraph": "Put a query for the whole graph into the editor"
+      "showGraph": "Put a query for the whole graph into the editor",
+      "scopeView": "A part: what the graph showed when it was saved."
     },
     "commands": {
       "intro": "A real backup needs access to the server, because neo4j-admin works on the database files. These commands fit your installation: copy them and run them in a terminal.",
@@ -380,5 +384,18 @@
         "version4": "Neo4j 4 uses a different syntax (neo4j-admin dump --database=…). Please follow the documentation for version 4.4."
       }
     }
+  },
+  "risk": {
+    "title": "Large change",
+    "deletes": "This query is expected to delete about {{ count }} nodes or relationships.",
+    "changes": "This query is expected to change about {{ count }} nodes or relationships.",
+    "estimate": "Estimated by Neo4j, before anything happens.",
+    "backupHint": "Back up first? The backup holds the whole database ({{ counts }}) and can be restored under “Backup & restore”.",
+    "backUpFirst": "Back up and run",
+    "runAnyway": "Run without backup",
+    "cancel": "Cancel",
+    "quiet": "Don't ask again in this session",
+    "backingUp": "Backing up the database …",
+    "backupFailed": "The backup did not work: {{ message }}. Nothing was run."
   }
 }

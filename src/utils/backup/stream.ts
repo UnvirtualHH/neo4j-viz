@@ -182,3 +182,15 @@ export async function chooseTarget(
     return { target: downloadTarget(filename), streamed: false };
   }
 }
+
+/** e.g. "neo4j-movies-2026-12-18-1430.jsonl.gz" */
+export function backupFileName(
+  database: string,
+  gzip: boolean,
+  now = new Date()
+) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+  const safe = database.replace(/[^\w.-]+/g, "_");
+  return `neo4j-${safe}-${stamp}.jsonl${gzip ? ".gz" : ""}`;
+}

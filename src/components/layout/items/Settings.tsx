@@ -45,6 +45,7 @@ const Settings = (props: { onClose: () => void }) => {
   const zoomSetting = useSetting("requireCtrlForZoom");
   const autocompleteSetting = useSetting("enableAutocomplete");
   const minimapSetting = useSetting("enableMinimap");
+  const warnSetting = useSetting("warnBeforeChanges");
 
   onClickOutside(
     () => popupRef,
@@ -88,6 +89,11 @@ const Settings = (props: { onClose: () => void }) => {
             label={t("settings.autocomplete")}
             value={autocompleteSetting.get()}
             onToggle={() => autocompleteSetting.set(!autocompleteSetting.get())}
+          />
+          <Toggle
+            label={t("settings.warnBeforeChanges")}
+            value={warnSetting.get()}
+            onToggle={() => warnSetting.set(!warnSetting.get())}
           />
         </section>
         <section>

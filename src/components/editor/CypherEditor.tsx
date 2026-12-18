@@ -5,16 +5,23 @@ import {
   createMemo,
   createSignal,
   For,
+  Loading,
+  lazy,
   onSettled,
   Show,
 } from "solid-js";
 import { useAppContext } from "../../AppContext";
 import {
+  assessQuery,
   getCypherMethods,
   getFullSchema,
   runCypherQuery,
 } from "../../service/cypher";
-import { currentDatabase, isConnected } from "../../store/connection";
+import {
+  currentDatabase,
+  databases,
+  isConnected,
+} from "../../store/connection";
 import {
   addQueryToFavorites,
   isFavorite,
@@ -31,12 +38,21 @@ import {
   loadCypherSupport,
 } from "../../utils/editor/cypherSupport";
 import { highlightCypher, lintLayerHtml } from "../../utils/editor/highlight";
+import { isRisky, type QueryRisk } from "../../utils/queryRisk";
 import { autoDockPosition } from "../dialog/autoDockPosition";
 import FloatingDialog from "../dialog/FloatingDialog";
 import { Circle, Star, Timer, WandSparkles, Workflow } from "../icons";
 import AutocompleteBox from "./AutocompleteBox";
 import ErrorBanner from "./ErrorBanner";
 import "./CypherEditor.css";
+import type { RiskDecision } from "./RiskDialog";
+
+// Shown rarely: loaded when needed, with the backup code it brings.
+const RiskDialog = lazy(() => import("./RiskDialog"));
+
+/** Asked about in this browser session already: don't ask again. */
+const QUIET_KEY = "neo4j-viz-risk-quiet";
+const confirmed = new Set<string>();
 
 const CypherEditor: Component<{
   onQueryResult: (result: CypherQueryResult) => void;
@@ -357,16 +373,45 @@ const CypherEditor: Component<{
     replaceRange(wordStart, cursor, text);
   };
 
+  const warnSetting = useSetting("warnBeforeChanges");
+  const [risk, setRisk] = createSignal<{
+    risk: QueryRisk;
+    answer: (decision: RiskDecision) => void;
+  } | null>(null);
+
+  /**
+   * Whether to go ahead: asks first if the query would delete or change a
+   * lot. Each query text is asked about once.
+   */
+  const mayRun = async (text: string) => {
+    if (
+      !warnSetting.get() ||
+      confirmed.has(text) ||
+      sessionStorage.getItem(QUIET_KEY)
+    )
+      return true;
+    const found = await assessQuery(text);
+    if (!found || !isRisky(found)) return true;
+    const decision = await new Promise<RiskDecision>((answer) =>
+      setRisk({ risk: found, answer })
+    );
+    setRisk(null);
+    if (decision.quiet) sessionStorage.setItem(QUIET_KEY, "1");
+    if (decision.run) confirmed.add(text);
+    return decision.run;
+  };
+
   // Reads of `query()` right after `setQuery()` still see the old value in
   // Solid 2, so the text to run is passed in explicitly.
   const executeQuery = async (text = query()) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed || loading()) return;
 
     setLoading(true);
     setError(null);
 
     try {
+      if (!(await mayRun(trimmed))) return;
       const result = await runCypherQuery(trimmed);
       setStats({
         time: result.executionTimeMs,
@@ -671,6 +716,22 @@ const CypherEditor: Component<{
         </button>
       </div>
       <Show when={error()}>{(msg) => <ErrorBanner message={msg()} />}</Show>
+      <Show when={risk()} keyed>
+        {(asked) => (
+          <Loading fallback={null}>
+            <RiskDialog
+              risk={asked.risk}
+              database={
+                currentDatabase() ??
+                databases().find((d) => d.isDefault)?.name ??
+                "neo4j"
+              }
+              databaseChoice={currentDatabase()}
+              onDecide={asked.answer}
+            />
+          </Loading>
+        )}
+      </Show>
     </FloatingDialog>
   );
 };

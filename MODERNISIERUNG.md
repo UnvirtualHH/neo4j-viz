@@ -103,7 +103,7 @@ Läuft auf solid-js 2.0.5. Abweichungen und Erkenntnisse:
 - Alter Bug behoben: Nach Minimieren oder „Verstecken“ war der Editor-Text weg.
 - Die „Klick außerhalb schließt Popup“-Logik steckt jetzt in einem Helfer (`utils/clickOutside.ts`) statt fünfmal kopiert.
 - Graph: Alle Pixi-Listener hängen an einem `AbortController` und werden beim Abbau entfernt. Vorher blieben Wheel- und Pointer-Listener hängen.
-- Komponententests mit `@solidjs/testing-library` sind noch offen (Bibliothek ist für Solid 2 erst RC). Geprüft wurde manuell im Browser: Verbinden, Abfragen, Favoriten, Verlauf, Schema, Autocomplete, Layoutwechsel, Tray, Minimap. Dabei gab es keine Konsolenwarnungen.
+- Komponententests mit `@solidjs/testing-library` gibt es nicht (Bibliothek ist für Solid 2 erst RC); die Playwright-Browser-Tests in `e2e/` decken die Oberfläche stattdessen ab. Damals geprüft wurde manuell im Browser: Verbinden, Abfragen, Favoriten, Verlauf, Schema, Autocomplete, Layoutwechsel, Tray, Minimap. Dabei gab es keine Konsolenwarnungen.
 
 - Pakete: `solid-js@2`, `@solidjs/web@2`, `@solidjs/vite-plugin@3`, `@solid-primitives/i18n@3`, `lucide-solid` (testen)
 - Mechanisch: Imports, tsconfig, `onMount` → `onSettled`, `.map` → `<For>`
@@ -197,6 +197,11 @@ Ein Assistent in der unteren Leiste (Datenbank-Symbol mit Pfeil), drei Reiter:
 Geprüft: Sicherung der Entwicklungsdatenbank, Ersetzen in einer Wegwerf-Datenbank, Vergleich aller Knoten und Beziehungen Zeile für Zeile (identisch), Constraint, Bereichs-, Volltext- und Beziehungsindex kommen wieder, Abbruch nach 34.000 von 200.000 Knoten und Entfernen der Reste. Die erzeugten Docker-Befehle für Dump und Load (PowerShell) wurden an der Wegwerf-Datenbank wirklich ausgeführt. Browser-Tests decken Sichern nach Labels, Hinzufügen, die Befehle und (nur in der CI) Ersetzen ab.
 
 Bewusst nicht enthalten: Benutzer, Rollen und Einstellungen (liegen in der system-Datenbank), eine echte Momentaufnahme bei gleichzeitigem Schreiben (gibt Neo4j über Bolt nicht her), zeitgesteuerte Sicherungen (dafür ist eine Browser-App der falsche Ort; der Befehlsgenerator liefert die Befehle für einen Cronjob).
+
+Nachgelegt:
+
+- **Aktuelle Ansicht sichern**: dritter Umfang beim Sichern, genau die Knoten und Beziehungen, die der Graph gerade zeigt (über ihre Element-IDs), dazu das Schema ihrer Labels. Praktisch, um Ausschnitte zwischen Datenbanken zu kopieren oder Testdaten aufzuheben.
+- **Warnung vor großen Änderungen**: Enthält eine Abfrage `DELETE`, `SET` oder `REMOVE`, holt der Editor vor dem Ausführen den Plan (`EXPLAIN`, führt nichts aus) und liest die geschätzten Zeilen der löschenden und ändernden Operatoren (`src/utils/queryRisk.ts`). Ab etwa 25 gelöschten oder 250 geänderten Elementen fragt er: abbrechen, ausführen oder erst die ganze Datenbank sichern und dann ausführen. Damit die Frage nicht nervt: kleine Änderungen, reine Leseabfragen und `CREATE`/`MERGE` fragen nie, dieselbe Abfrage wird nur einmal gefragt, „In dieser Sitzung nicht mehr fragen“ und ein Schalter in den Einstellungen. Der Dialog wird erst bei Bedarf geladen.
 
 ## 5. Risiken und offene Punkte
 

@@ -34,6 +34,7 @@ import {
 } from "../service/cypher";
 import { useSetting } from "../store/settings";
 import { isDark } from "../store/theme";
+import { provideView } from "../store/view";
 import debounce from "../utils/debounce";
 import { createUndoStack, type UndoStep } from "../utils/undoStack";
 import ConfirmDialog from "./dialog/ConfirmDialog";
@@ -916,7 +917,16 @@ const Graph: Component<{ data: GraphData }> = (props) => {
   onSettled(() => {
     const controller = new AbortController();
     initPixi(controller.signal);
+    const unprovide = provideView(() => {
+      const nodes = graph.getNodes();
+      return {
+        nodes: nodes.map((n) => n.id),
+        relationships: graph.getEdges().map((e) => e.id),
+        labels: [...new Set(nodes.flatMap((n) => n.model.labels))].sort(),
+      };
+    });
     return () => {
+      unprovide();
       controller.abort();
       minimap?.destroy();
       graph.destroy({ children: true });

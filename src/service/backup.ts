@@ -19,6 +19,7 @@ import {
   decodeProperties,
   emptySummary,
   encodeProperties,
+  headerScope,
   type NodeRecord,
   type RelationshipRecord,
   type SchemaRecord,
@@ -64,11 +65,28 @@ export function inBatches(body: string, agent?: string): string {
     : `CALL { WITH n ${body} } IN TRANSACTIONS OF 10000 ROWS`;
 }
 
-const scopeFilter = (variable: string) =>
+const hasLabel = (variable: string) =>
   `any(l IN labels(${variable}) WHERE l IN $labels)`;
 
-const scopeParams = (scope: BackupScope) =>
-  scope.kind === "labels" ? { labels: scope.labels } : {};
+/** The MATCH clauses for the nodes and relationships of a scope. */
+function scopeMatch(scope: BackupScope) {
+  switch (scope.kind) {
+    case "all":
+      return { nodes: "MATCH (n)", rels: "MATCH (a)-[r]->(b)", params: {} };
+    case "labels":
+      return {
+        nodes: `MATCH (n) WHERE ${hasLabel("n")}`,
+        rels: `MATCH (a)-[r]->(b) WHERE ${hasLabel("a")} AND ${hasLabel("b")}`,
+        params: { labels: scope.labels },
+      };
+    case "view":
+      return {
+        nodes: "MATCH (n) WHERE elementId(n) IN $nodes",
+        rels: "MATCH (a)-[r]->(b) WHERE elementId(r) IN $relationships",
+        params: { nodes: scope.nodes, relationships: scope.relationships },
+      };
+  }
+}
 
 // ---------- overview ----------
 
@@ -78,19 +96,15 @@ async function countWith(
   session: Session,
   scope: BackupScope
 ): Promise<GraphCounts> {
-  const params = scopeParams(scope);
-  const [nodes, rels] =
-    scope.kind === "all"
-      ? [
-          "MATCH (n) RETURN count(n) AS c",
-          "MATCH ()-[r]->() RETURN count(r) AS c",
-        ]
-      : [
-          `MATCH (n) WHERE ${scopeFilter("n")} RETURN count(n) AS c`,
-          `MATCH (a)-[r]->(b) WHERE ${scopeFilter("a")} AND ${scopeFilter("b")} RETURN count(r) AS c`,
-        ];
-  const n = await session.run(nodes, params);
-  const r = await session.run(rels, params);
+  const match = scopeMatch(scope);
+  const n = await session.run(
+    `${match.nodes} RETURN count(n) AS c`,
+    match.params
+  );
+  const r = await session.run(
+    `${match.rels} RETURN count(r) AS c`,
+    match.params
+  );
   return {
     nodes: toNumber(n.records[0]?.get("c")),
     relationships: toNumber(r.records[0]?.get("c")),
@@ -227,20 +241,20 @@ export async function exportBackup(
         server: serverInfo()?.agent ?? null,
         database: options.database,
       },
-      scope,
+      scope: headerScope(scope),
       counts: total,
     });
     const schema = await readSchema(session, scope);
     for (const record of schema) await writer.write(record);
 
-    const params = scopeParams(scope);
+    const match = scopeMatch(scope);
     const tx = session.beginTransaction();
     try {
       report("nodes");
       const nodes = tx.run(
-        `MATCH (n) ${scope.kind === "all" ? "" : `WHERE ${scopeFilter("n")}`}
+        `${match.nodes}
          RETURN elementId(n) AS id, labels(n) AS labels, properties(n) AS props`,
-        params
+        match.params
       );
       for await (const r of nodes) {
         check(signal);
@@ -254,14 +268,10 @@ export async function exportBackup(
       }
       report("relationships");
       const rels = tx.run(
-        scope.kind === "all"
-          ? `MATCH (a)-[r]->(b)
-             RETURN elementId(r) AS id, type(r) AS type, elementId(a) AS start,
-                    elementId(b) AS end, properties(r) AS props`
-          : `MATCH (a)-[r]->(b) WHERE ${scopeFilter("a")} AND ${scopeFilter("b")}
-             RETURN elementId(r) AS id, type(r) AS type, elementId(a) AS start,
-                    elementId(b) AS end, properties(r) AS props`,
-        params
+        `${match.rels}
+         RETURN elementId(r) AS id, type(r) AS type, elementId(a) AS start,
+                elementId(b) AS end, properties(r) AS props`,
+        match.params
       );
       for await (const r of rels) {
         check(signal);
