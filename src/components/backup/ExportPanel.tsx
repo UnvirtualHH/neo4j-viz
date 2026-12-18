@@ -9,11 +9,16 @@ import {
   type GraphCounts,
 } from "../../service/backup";
 import { getFullSchema } from "../../service/cypher";
+import { currentView } from "../../store/view";
 import {
   type BackupScope,
   UnsupportedValueError,
 } from "../../utils/backup/format";
-import { chooseTarget, recordWriter } from "../../utils/backup/stream";
+import {
+  backupFileName,
+  chooseTarget,
+  recordWriter,
+} from "../../utils/backup/stream";
 import {
   formatCount,
   Note,
@@ -30,18 +35,6 @@ type Status =
   | { kind: "cancelled" }
   | { kind: "error"; message: string };
 
-/** e.g. "neo4j-movies-2026-12-18-1430.jsonl.gz" */
-export function backupFileName(
-  database: string,
-  gzip: boolean,
-  now = new Date()
-) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
-  const safe = database.replace(/[^\w.-]+/g, "_");
-  return `neo4j-${safe}-${stamp}.jsonl${gzip ? ".gz" : ""}`;
-}
-
 const ExportPanel = (props: {
   database: string;
   /** null: the server's default database. */
@@ -50,7 +43,11 @@ const ExportPanel = (props: {
 }) => {
   const app = useAppContext();
   const { t } = app;
-  const [scopeKind, setScopeKind] = createSignal<"all" | "labels">("all");
+  const [scopeKind, setScopeKind] = createSignal<"all" | "labels" | "view">(
+    "all"
+  );
+  // The wizard covers the graph, so what it shows stays as it is.
+  const view = currentView();
   const [chosen, setChosen] = createSignal<string[]>([]);
   const [labels, setLabels] = createSignal<string[]>([]);
   const [gzip, setGzip] = createSignal(true);
@@ -60,10 +57,16 @@ const ExportPanel = (props: {
   // is not rebuilt on every step.
   const [progress, setProgress] = createSignal<ExportProgress | null>(null);
 
-  const scope = (): BackupScope =>
-    scopeKind() === "all"
+  const scopeOf = (
+    kind: "all" | "labels" | "view",
+    labels: string[]
+  ): BackupScope =>
+    kind === "all"
       ? { kind: "all" }
-      : { kind: "labels", labels: chosen() };
+      : kind === "view"
+        ? { kind: "view", ...view }
+        : { kind: "labels", labels };
+  const scope = () => scopeOf(scopeKind(), chosen());
 
   onSettled(() => {
     getFullSchema()
@@ -85,9 +88,7 @@ const ExportPanel = (props: {
       const ask = ++asked;
       setCounts(null);
       if (kind === "labels" && labels.length === 0) return;
-      const current: BackupScope =
-        kind === "all" ? { kind: "all" } : { kind: "labels", labels };
-      countGraph(current)
+      countGraph(scopeOf(kind, labels))
         .then((c) => ask === asked && setCounts(c))
         .catch(() => {});
     }
@@ -100,7 +101,7 @@ const ExportPanel = (props: {
 
   const running = () => status().kind === "running";
   const canStart = () =>
-    !running() && (scopeKind() === "all" || chosen().length > 0);
+    !running() && (scopeKind() !== "labels" || chosen().length > 0);
 
   const start = async () => {
     const file = backupFileName(props.database, gzip());
@@ -251,6 +252,23 @@ const ExportPanel = (props: {
             />
             {t("backup.export.scopeLabels")}
           </label>
+          <label
+            class={[
+              "flex items-center gap-2 text-sm py-0.5",
+              view.nodes.length ? "text-gray-800" : "text-gray-400",
+            ]}
+          >
+            <input
+              type="radio"
+              name="backup-scope"
+              disabled={view.nodes.length === 0}
+              checked={scopeKind() === "view"}
+              onChange={() => setScopeKind("view")}
+            />
+            {view.nodes.length
+              ? t("backup.export.scopeView")
+              : t("backup.export.scopeViewEmpty")}
+          </label>
           <Show when={scopeKind() === "labels"}>
             <div class="ml-6 mt-1">
               <div class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
@@ -286,7 +304,7 @@ const ExportPanel = (props: {
             <Show
               when={counts()}
               fallback={
-                scopeKind() === "all" || chosen().length
+                scopeKind() !== "labels" || chosen().length
                   ? t("backup.counting")
                   : ""
               }

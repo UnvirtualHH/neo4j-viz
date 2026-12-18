@@ -18,6 +18,12 @@ import { openSession } from "../store/connection";
 import { addQueryToHistory } from "../store/history";
 import type { CypherQueryResult } from "../types/graphdata";
 import type { DbSchema } from "../types/schema";
+import {
+  mayChange,
+  type PlanNode,
+  planRisk,
+  type QueryRisk,
+} from "../utils/queryRisk";
 
 // ========== Utils ==========
 
@@ -154,6 +160,29 @@ export async function runCypherQuery(
       (result.summary.resultConsumedAfter?.toNumber?.() ?? 0);
 
     return { ...mapRecords(result.records), executionTimeMs };
+  } finally {
+    await session.close();
+  }
+}
+
+/**
+ * What a query would delete or change, from its plan; null when it only
+ * reads or adds, or when the plan cannot be had (running the query then
+ * shows the error as usual).
+ */
+export async function assessQuery(query: string): Promise<QueryRisk | null> {
+  if (!mayChange(query)) return null;
+  // EXPLAIN runs nothing. PROFILE runs the query, so it is asked about
+  // like the query itself; a query already under EXPLAIN is harmless.
+  const body = query.replace(/^\s*PROFILE\b/i, "");
+  if (/^\s*EXPLAIN\b/i.test(body)) return null;
+  const session = openSession();
+  try {
+    const result = await session.run(`EXPLAIN ${body}`);
+    const plan = result.summary.plan;
+    return plan ? planRisk(plan as PlanNode) : null;
+  } catch {
+    return null;
   } finally {
     await session.close();
   }

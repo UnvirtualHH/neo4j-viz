@@ -96,6 +96,24 @@ test("backs up chosen labels and adds them back", async ({ app, cypher }) => {
   expect(Number(row.labels)).toBe(1);
 });
 
+test("backs up only what the graph shows", async ({ app }) => {
+  const { page } = app;
+  await app.run(`MATCH (a:${LABEL})-[r]->(b) RETURN a, r, b`, 2);
+  await openWizard(page);
+  await page.getByText("Only what the graph shows right now").click();
+  await expect(page.getByTestId("backup-counts")).toHaveText(
+    "2 nodes, 1 relationships"
+  );
+  const file = await backUp(page);
+  const lines = gunzipSync(await readFile(file))
+    .toString()
+    .trim()
+    .split("\n");
+  const records = lines.map((l) => JSON.parse(l));
+  expect(records[0].scope).toEqual({ kind: "view", labels: [LABEL] });
+  expect(records.at(-1)).toEqual({ type: "end", nodes: 2, relationships: 1 });
+});
+
 test("shows the commands for a server backup", async ({ app }) => {
   const { page } = app;
   await openWizard(page);

@@ -253,19 +253,15 @@ const ImportPanel = (props: {
                     t("backup.import.fromUnknown"),
                 })}
               </p>
-              <Show
-                when={
-                  summary.header?.scope.kind === "labels" &&
-                  summary.header.scope
-                }
-                keyed
-              >
+              <Show when={summary.header?.scope} keyed>
                 {(scope) =>
-                  scope.kind === "labels" && (
+                  scope.kind !== "all" && (
                     <p class="text-sm text-gray-700">
-                      {t("backup.import.scopeLabels", {
-                        labels: scope.labels.join(", "),
-                      })}
+                      {scope.kind === "view"
+                        ? t("backup.import.scopeView")
+                        : t("backup.import.scopeLabels", {
+                            labels: scope.labels.join(", "),
+                          })}
                     </p>
                   )
                 }

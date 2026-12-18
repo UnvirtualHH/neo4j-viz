@@ -4,12 +4,15 @@ export type AppSettings = {
   requireCtrlForZoom: boolean;
   enableMinimap: boolean;
   enableAutocomplete: boolean;
+  /** Ask before a query deletes or changes a lot. */
+  warnBeforeChanges: boolean;
 };
 
 const DEFAULT_SETTINGS: AppSettings = {
   requireCtrlForZoom: true,
   enableMinimap: true,
   enableAutocomplete: true,
+  warnBeforeChanges: true,
 };
 
 function loadSettings(): AppSettings {

@@ -210,7 +210,8 @@
       "light": "Hell",
       "dark": "Dunkel",
       "system": "Wie System"
-    }
+    },
+    "warnBeforeChanges": "Vor großen Änderungen warnen"
   },
   "nav": {
     "query": "Query",
@@ -275,7 +276,9 @@
       "failed": "Die Sicherung ist fehlgeschlagen: {{ message }}",
       "unsupported": "Die Eigenschaft „{{ key }}“ hat einen Typ, den die Sicherung noch nicht kennt.",
       "cancelled": "Abgebrochen. Die Datei ist unvollständig und kann gelöscht werden.",
-      "again": "Neue Sicherung"
+      "again": "Neue Sicherung",
+      "scopeView": "Nur was der Graph gerade zeigt",
+      "scopeViewEmpty": "Nur was der Graph gerade zeigt (zurzeit leer)"
     },
     "import": {
       "intro": "Spielt eine Sicherungsdatei dieser App in die Datenbank „{{ database }}“ ein.",
@@ -320,7 +323,8 @@
       "cancelled": "Die Wiederherstellung wurde abgebrochen.",
       "partial": "Was bis dahin eingespielt wurde, ist markiert und lässt sich wieder entfernen.",
       "undoPartial": "Eingespieltes entfernen",
-      "showGraph": "Abfrage für den ganzen Graphen in den Editor"
+      "showGraph": "Abfrage für den ganzen Graphen in den Editor",
+      "scopeView": "Ein Ausschnitt: was der Graph beim Sichern zeigte."
     },
     "commands": {
       "intro": "Ein echtes Backup braucht Zugriff auf den Server, denn neo4j-admin arbeitet mit den Datenbankdateien. Diese Befehle passen zu deiner Installation: kopieren und im Terminal ausführen.",
@@ -380,5 +384,18 @@
         "version4": "Neo4j 4 nutzt eine andere Syntax (neo4j-admin dump --database=…). Dafür bitte die Doku zu Version 4.4 nehmen."
       }
     }
+  },
+  "risk": {
+    "title": "Große Änderung",
+    "deletes": "Diese Abfrage löscht voraussichtlich etwa {{ count }} Knoten oder Beziehungen.",
+    "changes": "Diese Abfrage ändert voraussichtlich etwa {{ count }} Knoten oder Beziehungen.",
+    "estimate": "Geschätzt von Neo4j, bevor etwas passiert.",
+    "backupHint": "Vorher sichern? Die Sicherung umfasst die ganze Datenbank ({{ counts }}) und lässt sich unter „Sichern & Wiederherstellen“ zurückspielen.",
+    "backUpFirst": "Sichern und ausführen",
+    "runAnyway": "Ohne Sicherung ausführen",
+    "cancel": "Abbrechen",
+    "quiet": "In dieser Sitzung nicht mehr fragen",
+    "backingUp": "Sichere die Datenbank …",
+    "backupFailed": "Die Sicherung hat nicht geklappt: {{ message }}. Ausgeführt wurde nichts."
   }
 }
