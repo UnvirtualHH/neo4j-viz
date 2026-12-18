@@ -1,13 +1,22 @@
 import { type Component, createSignal, For, Show } from "solid-js";
 import { useAppContext } from "../../AppContext";
-import { captionFor, styleForLabel, textColorFor } from "../../graph/style";
-import { deleteByElementId } from "../../service/cypher";
+import { captionFor } from "../../graph/style";
 import { autoDockPosition } from "../dialog/autoDockPosition";
-import ConfirmDialog from "../dialog/ConfirmDialog";
 import FloatingDialog from "../dialog/FloatingDialog";
 import { ClipboardCopy, Plus, Trash } from "../icons";
 import AddPropertyForm from "./AddProperty";
 import EditableProp, { cypherValue, displayValue } from "./EditableProp";
+import LabelEditor from "./LabelEditor";
+
+/** Everything Save sends: properties, and labels or type if they changed. */
+export type SaveChange = {
+  updates: Record<string, unknown>;
+  toRemove: string[];
+  /** A node's new labels (only when changed). */
+  labels?: string[];
+  /** A relationship's new type (only when changed). */
+  type?: string;
+};
 
 type PropertiesDialogProps = {
   data: Record<string, any>;
@@ -18,12 +27,12 @@ type PropertiesDialogProps = {
   type?: "node" | "relationship";
   onClose: () => void;
   elementId?: string;
-  onUpdateAll?: (updates: Record<string, any>, toRemove: string[]) => void;
-  /** Called after the element was deleted in the database. */
-  onDeleted?: () => void;
+  onSave?: (change: SaveChange) => void;
+  /** Delete was pressed (the caller asks and deletes). */
+  onDelete?: () => void;
+  /** Labels and relationship types offered while typing. */
+  suggestions?: { labels: readonly string[]; types: readonly string[] };
 };
-
-const hex = (color: number) => `#${color.toString(16).padStart(6, "0")}`;
 
 const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
   const { t } = useAppContext();
@@ -33,7 +42,9 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
     void props.data;
     return new Set<string>();
   });
-  const [showConfirm, setShowConfirm] = createSignal(false);
+  const [localLabels, setLocalLabels] = createSignal(() => [
+    ...(props.labels ?? []),
+  ]);
   const [showAddProp, setShowAddProp] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
 
@@ -52,7 +63,7 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
     return (
       captionFor({
         id: props.elementId ?? "",
-        labels: props.labels ?? [],
+        labels: localLabels(),
         properties: localData(),
       }) || t("properties_dialog.node")
     );
@@ -69,13 +80,25 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
     !(key in props.data) ||
     displayValue(props.data[key]) !== displayValue(localData()[key]);
 
+  const original = () => props.labels ?? [];
+  /** Labels added and removed (for a relationship: 1 if the type changed). */
+  const labelChanges = () => {
+    const now = localLabels();
+    if (!isNode()) return now[0] !== original()[0] ? 1 : 0;
+    return (
+      now.filter((l) => !original().includes(l)).length +
+      original().filter((l) => !now.includes(l)).length
+    );
+  };
+
   const changeCount = () =>
-    deletedKeys().size + sortedKeys().filter(isChanged).length;
+    deletedKeys().size + sortedKeys().filter(isChanged).length + labelChanges();
 
   /** Back to the values from the database, with the add form closed. */
   const discardChanges = () => {
     setLocalData({ ...props.data });
     setDeletedKeys(new Set<string>());
+    setLocalLabels([...original()]);
     setShowAddProp(false);
   };
 
@@ -83,7 +106,12 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
     const updates = { ...localData() };
     const toRemove = Array.from(deletedKeys());
     for (const k of toRemove) delete updates[k];
-    props.onUpdateAll?.(updates, toRemove);
+    const change: SaveChange = { updates, toRemove };
+    if (labelChanges() > 0) {
+      if (isNode()) change.labels = localLabels();
+      else change.type = localLabels()[0];
+    }
+    props.onSave?.(change);
   };
 
   const removeKey = (key: string) => {
@@ -117,28 +145,17 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
       <div class="flex flex-col min-h-0 flex-1 text-sm text-white gap-3">
         {/* What it is: labels (or type) on the left, its id on the right. */}
         <div class="flex items-start gap-2">
-          <div class="flex flex-wrap gap-1 flex-1 min-w-0">
-            <For each={props.labels ?? []}>
-              {(label) => (
-                <span
-                  class={[
-                    "px-2 py-0.5 text-xs font-medium border border-black/10",
-                    isNode() ? "rounded-full" : "rounded",
-                  ]}
-                  style={
-                    isNode()
-                      ? {
-                          background: hex(styleForLabel(label).color),
-                          color: hex(textColorFor(styleForLabel(label).color)),
-                        }
-                      : { background: "#475569", color: "white" }
-                  }
-                >
-                  {isNode() ? label : `:${label}`}
-                </span>
-              )}
-            </For>
-          </div>
+          <LabelEditor
+            kind={isNode() ? "node" : "relationship"}
+            value={localLabels()}
+            original={original()}
+            suggestions={
+              (isNode()
+                ? props.suggestions?.labels
+                : props.suggestions?.types) ?? []
+            }
+            onChange={setLocalLabels}
+          />
           <Show when={props.elementId}>
             <button
               type="button"
@@ -237,7 +254,7 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
                 ? t("properties_dialog.delete_node")
                 : t("properties_dialog.delete_relationship")
             }
-            onClick={() => setShowConfirm(true)}
+            onClick={() => props.onDelete?.()}
           >
             <Trash size={14} stroke-width={2} />
             {t("dialog.delete")}
@@ -264,24 +281,6 @@ const PropertiesDialog: Component<PropertiesDialogProps> = (props) => {
           </Show>
         </div>
       </div>
-
-      <Show when={showConfirm()}>
-        <ConfirmDialog
-          message={t("properties_dialog.confirm_delete")}
-          onCancel={() => setShowConfirm(false)}
-          onConfirm={async () => {
-            try {
-              await deleteByElementId(props.type, props.elementId!);
-              setShowConfirm(false);
-              props.onDeleted?.();
-              props.onClose();
-            } catch (err) {
-              console.error("Fehler beim Löschen:", err);
-              alert(t("properties_dialog.delete_failed"));
-            }
-          }}
-        />
-      </Show>
     </FloatingDialog>
   );
 };

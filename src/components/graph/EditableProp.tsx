@@ -3,6 +3,7 @@ import { type Component, createMemo, createSignal, Show } from "solid-js";
 import { useAppContext } from "../../AppContext";
 import { toTableValue } from "../../service/cypher";
 import { inferNeo4jType } from "../../types/neo4jvalues";
+import { editableText, reparseLike } from "../../utils/propertyValue";
 import { ClipboardCopy, Trash } from "../icons";
 import { neo4jTypeColors, neo4jTypeIcons } from "../layout/Neo4jTypeIcons";
 
@@ -51,10 +52,10 @@ export function displayValue(value: unknown): string {
 
 /**
  * One property: type icon and key on the left, the value on the right,
- * wrapped rather than cut off. Text and numbers are edited in place
- * (Enter keeps, Escape reverts), booleans with a checkbox; dates, points,
- * lists and maps are shown only, because editing them as text would store
- * them as text.
+ * wrapped rather than cut off. Text, numbers, dates, times, durations and
+ * points are edited in place (Enter keeps, Escape reverts), with a date or
+ * time picker where the browser has one; booleans with a checkbox. Lists
+ * and maps are shown only.
  *
  * Rows sit in the list's grid (subgrid), so all keys share one column
  * exactly as wide as the longest key.
@@ -63,23 +64,71 @@ const EditableProp: Component<EditablePropProps> = (props) => {
   const { t } = useAppContext();
   const [editing, setEditing] = createSignal(false);
   const [draft, setDraft] = createSignal("");
+  const [invalid, setInvalid] = createSignal(false);
 
   const value = createMemo(() => toTableValue(props.value));
   const kind = createMemo(() => typeof value());
-  const editable = () => kind() === "string" || kind() === "number";
+  /** Date, time, duration or point: edited as text in a fixed form. */
+  const structured = createMemo(() => editableText(props.value));
+  const editable = () =>
+    kind() === "string" || kind() === "number" || structured() !== null;
   const type = () => inferNeo4jType(props.value);
+
+  /** The browser's own picker where it has one; plain text otherwise. */
+  const inputType = () => {
+    if (kind() === "number") return "number";
+    // Pickers cannot show years before 1 or after 9999.
+    if (!/^\d{4}-|^\d{2}:/.test(structured() ?? "")) return "text";
+    switch (type()) {
+      case "date":
+        return "date";
+      case "time":
+      case "localTime":
+        return "time";
+      case "dateTime":
+      case "localDateTime":
+        return "datetime-local";
+      default:
+        return "text";
+    }
+  };
+  /** Seconds always; milliseconds too if the value has them. */
+  const step = () =>
+    inputType() === "time" || inputType() === "datetime-local"
+      ? (structured() ?? "").includes(".")
+        ? "0.001"
+        : "1"
+      : undefined;
 
   const start = () => {
     if (!editable()) return;
-    setDraft(String(value()));
+    setDraft(structured() ?? String(value()));
+    setInvalid(false);
     setEditing(true);
   };
 
-  const commit = () => {
+  /** Enter or leaving the field. An invalid entry keeps the field open on
+   * Enter and is dropped when the field is left. */
+  const commit = (leaving: boolean) => {
     if (!editing()) return;
-    setEditing(false);
     const raw = draft();
     let next: unknown = raw;
+    if (structured() !== null) {
+      if (raw.trim() === structured()) {
+        setEditing(false);
+        return;
+      }
+      const parsed = reparseLike(props.value, raw);
+      if (!parsed.ok) {
+        if (leaving) setEditing(false);
+        else setInvalid(true);
+        return;
+      }
+      setEditing(false);
+      props.onChange(parsed.value);
+      return;
+    }
+    setEditing(false);
     if (kind() === "number") {
       const n = Number(raw.trim());
       if (raw.trim() === "" || Number.isNaN(n)) return;
@@ -134,14 +183,29 @@ const EditableProp: Component<EditablePropProps> = (props) => {
               }
             >
               <input
-                ref={(el) => queueMicrotask(() => el.select())}
-                type={kind() === "number" ? "number" : "text"}
-                class="w-full px-1.5 py-0.5 -my-px rounded border border-blue-400 bg-black/30 text-white outline-none tabular-nums"
+                ref={(el) =>
+                  queueMicrotask(() => {
+                    el.focus();
+                    el.select();
+                  })
+                }
+                type={inputType()}
+                step={step()}
+                class={[
+                  "w-full px-1.5 py-0.5 -my-px rounded border bg-black/30 text-white outline-none tabular-nums [color-scheme:dark]",
+                  invalid() ? "border-red-400" : "border-blue-400",
+                ]}
+                title={
+                  invalid() ? t("properties_dialog.invalid_value") : undefined
+                }
                 value={draft()}
-                onInput={(e) => setDraft(e.currentTarget.value)}
-                onBlur={commit}
+                onInput={(e) => {
+                  setDraft(e.currentTarget.value);
+                  setInvalid(false);
+                }}
+                onBlur={() => commit(true)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") commit();
+                  if (e.key === "Enter") commit(false);
                   if (e.key === "Escape") {
                     e.stopPropagation();
                     setEditing(false);

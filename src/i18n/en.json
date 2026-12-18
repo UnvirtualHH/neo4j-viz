@@ -28,6 +28,7 @@
     "connectionFailed": "Could not establish a connection."
   },
   "properties_dialog": {
+    "invalid_value": "Invalid value",
     "copied": "Copied ✓",
     "false": "False",
     "copy_id": "Copy ID",
@@ -66,6 +67,22 @@
     "deleteRel": "Delete relationship “{{ name }}”?",
     "deleted": "Deleted",
     "failed": "That did not work: {{ message }}"
+  },
+  "labels": {
+    "add": "Add label",
+    "remove": "Remove label “{{ label }}”",
+    "placeholder": "Label, e.g. Port",
+    "changeType": "Change type",
+    "typePlaceholder": "New type"
+  },
+  "undo": {
+    "button": "Undo",
+    "nothing": "Nothing to undo",
+    "done": "Undone: {{ what }}",
+    "createNode": "node “{{ name }}” created",
+    "createRel": "relationship {{ name }} created",
+    "deleteNode": "node “{{ name }}” deleted",
+    "deleteRel": "relationship {{ name }} deleted"
   },
   "graph": {
     "expanded": "Added {{ nodes }} nodes and {{ rels }} relationships",

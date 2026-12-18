@@ -28,6 +28,7 @@
     "connectionFailed": "Verbindung konnte nicht hergestellt werden."
   },
   "properties_dialog": {
+    "invalid_value": "Ungültiger Wert",
     "copied": "Kopiert ✓",
     "false": "Falsch",
     "copy_id": "ID kopieren",
@@ -66,6 +67,22 @@
     "deleteRel": "Beziehung „{{ name }}“ löschen?",
     "deleted": "Gelöscht",
     "failed": "Das hat nicht geklappt: {{ message }}"
+  },
+  "labels": {
+    "add": "Label hinzufügen",
+    "remove": "Label „{{ label }}“ entfernen",
+    "placeholder": "Label, z. B. Port",
+    "changeType": "Typ ändern",
+    "typePlaceholder": "Neuer Typ"
+  },
+  "undo": {
+    "button": "Rückgängig",
+    "nothing": "Nichts zum Rückgängigmachen",
+    "done": "Rückgängig: {{ what }}",
+    "createNode": "Knoten „{{ name }}“ angelegt",
+    "createRel": "Beziehung {{ name }} angelegt",
+    "deleteNode": "Knoten „{{ name }}“ gelöscht",
+    "deleteRel": "Beziehung {{ name }} gelöscht"
   },
   "graph": {
     "expanded": "{{ nodes }} Knoten und {{ rels }} Beziehungen hinzugefügt",

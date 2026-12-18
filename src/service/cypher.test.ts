@@ -10,8 +10,10 @@ import {
   mapRecords,
   quoteName,
   type RecordLike,
+  retypeQuery,
   splitLabels,
   toTableValue,
+  updateLabelsQuery,
 } from "./cypher";
 
 const id = { low: 0, high: 0 };
@@ -203,5 +205,26 @@ describe("creating nodes and relationships", () => {
     expect(rel).toContain("CREATE (a)-[r:`LIVES_IN`]->(b)");
     expect(rel).toContain("elementId(a) = $startId");
     expect(rel).toContain("elementId(b) = $endId");
+  });
+});
+
+describe("changing labels and types", () => {
+  it("adds and removes labels with quoted names", () => {
+    expect(updateLabelsQuery(["Port"], ["City", "Old Town"])).toBe(
+      [
+        "MATCH (n) WHERE elementId(n) = $id",
+        "SET n:`Port`",
+        "REMOVE n:`City`:`Old Town`",
+        "RETURN n",
+      ].join("\n")
+    );
+    expect(updateLabelsQuery([], ["City"])).not.toContain("SET");
+  });
+
+  it("retypes by copying and deleting in one query", () => {
+    const q = retypeQuery("PERFORMED");
+    expect(q).toContain("CREATE (a)-[r2:`PERFORMED`]->(b)");
+    expect(q).toContain("SET r2 = $props");
+    expect(q.indexOf("DELETE r")).toBeGreaterThan(q.indexOf("CREATE"));
   });
 });
