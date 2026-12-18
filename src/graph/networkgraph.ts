@@ -458,7 +458,11 @@ class NetworkGraph extends Container {
   }
 
   updateNodeModel(model: GraphNode) {
-    this.#nodes.get(model.id)?.setModel(model);
+    const node = this.#nodes.get(model.id);
+    if (!node) return;
+    // A new first label may need a colour of its own.
+    this.#distinctColors([model]);
+    node.setModel(model);
   }
 
   updateEdgeModel(model: GraphRel) {

@@ -224,3 +224,161 @@ export const VALUE_EXAMPLES: Partial<Record<SelectableType, string>> = {
   duration: "P1DT2H30M",
   list: "a, b, c",
 };
+
+const pad = (n: unknown, width = 2) => String(Number(n)).padStart(width, "0");
+
+function dateText(v: { year: unknown; month: unknown; day: unknown }) {
+  const year = Number(v.year);
+  const y = year < 0 ? `-${pad(-year, 4)}` : pad(year, 4);
+  return `${y}-${pad(v.month)}-${pad(v.day)}`;
+}
+
+function clockText(v: {
+  hour: unknown;
+  minute: unknown;
+  second: unknown;
+  nanosecond: unknown;
+}) {
+  const nano = Number(v.nanosecond);
+  const fraction = nano
+    ? `.${String(nano).padStart(9, "0").replace(/0+$/, "")}`
+    : "";
+  return `${pad(v.hour)}:${pad(v.minute)}:${pad(v.second)}${fraction}`;
+}
+
+function durationText(v: {
+  months: unknown;
+  days: unknown;
+  seconds: unknown;
+  nanoseconds: unknown;
+}) {
+  const months = Number(v.months);
+  const days = Number(v.days);
+  let seconds = Number(v.seconds);
+  const nanos = Number(v.nanoseconds);
+  const hours = Math.floor(seconds / 3600);
+  seconds -= hours * 3600;
+  const minutes = Math.floor(seconds / 60);
+  seconds -= minutes * 60;
+  const y = Math.floor(months / 12);
+  const m = months % 12;
+  let text = "P";
+  if (y) text += `${y}Y`;
+  if (m) text += `${m}M`;
+  if (days) text += `${days}D`;
+  let time = "";
+  if (hours) time += `${hours}H`;
+  if (minutes) time += `${minutes}M`;
+  if (seconds || nanos) {
+    const fraction = nanos
+      ? `.${String(nanos).padStart(9, "0").replace(/0+$/, "")}`
+      : "";
+    time += `${seconds}${fraction}S`;
+  }
+  if (time) text += `T${time}`;
+  return text === "P" ? "PT0S" : text;
+}
+
+const GEOGRAPHIC = new Set([4326, 4979]);
+
+/**
+ * A stored date, time, duration or point as the text its edit field
+ * shows (the same form `parsePropertyValue` reads), or null for values
+ * that are edited otherwise or not at all.
+ */
+export function editableText(value: unknown): string | null {
+  const v = value;
+  if (neo4j.isDate(v)) return dateText(v);
+  if (neo4j.isLocalTime(v) || neo4j.isTime(v)) return clockText(v);
+  if (neo4j.isLocalDateTime(v) || neo4j.isDateTime(v))
+    return `${dateText(v)}T${clockText(v)}`;
+  if (neo4j.isDuration(v)) return durationText(v);
+  if (neo4j.isPoint(v)) {
+    const coords = GEOGRAPHIC.has(Number(v.srid)) ? [v.y, v.x] : [v.x, v.y];
+    if (v.z !== undefined) coords.push(v.z);
+    return coords.join(", ");
+  }
+  return null;
+}
+
+/**
+ * Reads the edited text of a date, time, duration or point back into a
+ * value of the same kind. A time keeps its zone (offset or named zone),
+ * a point its coordinate system, so editing never changes more than was
+ * typed.
+ */
+export function reparseLike(original: unknown, raw: string): ParsedValue {
+  const v = original;
+  const text = raw.trim();
+  try {
+    if (neo4j.isPoint(v)) {
+      const srid = Number(v.srid);
+      if (GEOGRAPHIC.has(srid)) return parsePropertyValue("point", text);
+      const parts = text.split(",").map((p) => p.trim());
+      const n = parts.map(Number);
+      if (
+        parts.length < 2 ||
+        parts.length > 3 ||
+        parts.some((p) => p === "") ||
+        n.some((x) => !Number.isFinite(x))
+      )
+        return fail;
+      return n.length === 3
+        ? ok(new neo4j.types.Point(9157, n[0], n[1], n[2]))
+        : ok(new neo4j.types.Point(7203, n[0], n[1]));
+    }
+    if (neo4j.isDate(v)) return parsePropertyValue("date", text);
+    if (neo4j.isLocalTime(v)) return parsePropertyValue("localTime", text);
+    if (neo4j.isLocalDateTime(v))
+      return parsePropertyValue("localDateTime", text);
+    if (neo4j.isDuration(v)) return parsePropertyValue("duration", text);
+    if (neo4j.isTime(v)) {
+      const c = parseClock(text);
+      if (!c) return fail;
+      return ok(
+        new neo4j.types.Time(
+          c.hour,
+          c.minute,
+          c.second,
+          c.nano,
+          Number(v.timeZoneOffsetSeconds)
+        )
+      );
+    }
+    if (neo4j.isDateTime(v)) {
+      const [datePart, clockPart = ""] = text.split("T");
+      const d = parseDate(datePart);
+      const c = parseClock(clockPart);
+      if (!d || !c) return fail;
+      // A named zone (Europe/Berlin) lets Neo4j work out the offset for
+      // the new moment; otherwise the fixed offset stays.
+      return ok(
+        v.timeZoneId
+          ? new neo4j.types.DateTime(
+              d.year,
+              d.month,
+              d.day,
+              c.hour,
+              c.minute,
+              c.second,
+              c.nano,
+              undefined,
+              v.timeZoneId
+            )
+          : new neo4j.types.DateTime(
+              d.year,
+              d.month,
+              d.day,
+              c.hour,
+              c.minute,
+              c.second,
+              c.nano,
+              Number(v.timeZoneOffsetSeconds)
+            )
+      );
+    }
+  } catch {
+    return fail;
+  }
+  return fail;
+}

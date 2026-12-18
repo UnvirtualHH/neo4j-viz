@@ -9,23 +9,33 @@ import {
 } from "solid-js";
 import { useAppContext } from "../AppContext";
 import Edge from "../graph/edge";
-import { emptyGraph, type GraphData } from "../graph/model";
+import {
+  emptyGraph,
+  type GraphData,
+  type GraphNode,
+  type GraphRel,
+} from "../graph/model";
 import NetworkGraph, { type LayoutType } from "../graph/networkgraph";
 import Node from "../graph/node";
 import { captionFor, graphTheme, renderResolution } from "../graph/style";
 import {
+  buildPropertyPatch,
   createNode,
   createRelationship,
   deleteByElementId,
   getFullSchema,
   getNeighbours,
+  getRelationshipsOf,
+  retypeRelationship,
   splitLabels,
+  updateNodeLabels,
   updateNodeProperties,
   updateRelationshipProperties,
 } from "../service/cypher";
 import { useSetting } from "../store/settings";
 import { isDark } from "../store/theme";
 import debounce from "../utils/debounce";
+import { createUndoStack, type UndoStep } from "../utils/undoStack";
 import ConfirmDialog from "./dialog/ConfirmDialog";
 import Breadcrumbs from "./graph/Breadcrumbs";
 import ExportControl from "./graph/ExportControl";
@@ -33,7 +43,7 @@ import GraphMenu, { type GraphMenuItem } from "./graph/GraphMenu";
 import LayoutSwitcher from "./graph/LayoutSwitcher";
 import Legend, { type LegendEntry } from "./graph/Legend";
 import createMinimap, { type Minimap } from "./graph/minimap";
-import PropertiesDialog from "./graph/PropertiesDialog";
+import PropertiesDialog, { type SaveChange } from "./graph/PropertiesDialog";
 import QuickForm from "./graph/QuickForm";
 import ZoomControl from "./graph/ZoomControl";
 import { LayoutList, Orbit, Plus, Trash, Workflow } from "./icons";
@@ -96,7 +106,11 @@ const Graph: Component<{ data: GraphData }> = (props) => {
     labels: [] as string[],
     types: [] as string[],
   });
-  const [notice, setNotice] = createSignal<string | null>(null);
+  /** Short message at the bottom, optionally with a button (Undo). */
+  const [notice, setNotice] = createSignal<{
+    text: string;
+    action?: { label: string; run: () => void };
+  } | null>(null);
   const [legend, setLegend] = createSignal<LegendEntry[]>([]);
   /**
    * Drill-down path. Level 0 is the query result; each double-click adds
@@ -143,10 +157,12 @@ const Graph: Component<{ data: GraphData }> = (props) => {
     },
   });
 
-  const showNotice = debounce(() => setNotice(null), 2500);
-  const flash = (text: string) => {
-    setNotice(text);
-    showNotice();
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const flash = (text: string, action?: { label: string; run: () => void }) => {
+    setNotice({ text, action });
+    clearTimeout(noticeTimer);
+    // With a button it stays longer, so there is time to press it.
+    noticeTimer = setTimeout(() => setNotice(null), action ? 6000 : 2500);
   };
 
   // ---------- view ----------
@@ -240,11 +256,13 @@ const Graph: Component<{ data: GraphData }> = (props) => {
   function inspectNode(node: Node) {
     graph.select(node.id);
     setInspected(nodeItem(node));
+    void loadSchema();
   }
 
   function inspectEdge(edge: Edge) {
     graph.select(edge.id);
     setInspected(edgeItem(edge));
+    void loadSchema();
   }
 
   function edgeItem(edge: Edge): Inspected {
@@ -410,12 +428,12 @@ const Graph: Component<{ data: GraphData }> = (props) => {
     const name = values.name?.trim();
     try {
       const model = await createNode(labels, name ? { name } : {});
-      graph.addNodeAt(model, world);
-      trail().at(-1)?.data.nodes.set(model.id, model);
-      refreshLegend();
-      minimap?.draw();
+      showNode(model, world);
       setForm(null);
-      flash(t("edit.nodeCreated"));
+      offerUndo(t("edit.nodeCreated"), {
+        label: t("undo.createNode", { name: captionFor(model) }),
+        undo: () => deleteForUndo("node", model.id),
+      });
       const node = graph.getNode(model.id);
       if (node) inspectNode(node);
     } catch (err) {
@@ -432,13 +450,12 @@ const Graph: Component<{ data: GraphData }> = (props) => {
     if (!type) return t("edit.typeMissing");
     try {
       const rel = await createRelationship(from.id, to.id, type);
-      const data = emptyGraph();
-      data.rels.set(rel.id, rel);
-      graph.addData(data);
-      trail().at(-1)?.data.rels.set(rel.id, rel);
-      minimap?.draw();
+      showRel(rel);
       setForm(null);
-      flash(t("edit.relCreated"));
+      offerUndo(t("edit.relCreated"), {
+        label: t("undo.createRel", { name: rel.type }),
+        undo: () => deleteForUndo("relationship", rel.id),
+      });
     } catch (err) {
       return failed(err);
     }
@@ -447,14 +464,125 @@ const Graph: Component<{ data: GraphData }> = (props) => {
   async function confirmDelete(item: Inspected) {
     setToDelete(null);
     try {
+      // What is needed to bring it back: the element itself, where it was,
+      // and for a node all its relationships in the database.
+      const node = item.kind === "node" ? graph.getNode(item.id) : undefined;
+      const nodeModel: GraphNode = node?.model ?? {
+        id: item.id,
+        labels: item.labels,
+        properties: item.data,
+      };
+      const at = node ? { x: node.x, y: node.y } : undefined;
+      const rels =
+        item.kind === "node"
+          ? await getRelationshipsOf(item.id)
+          : graph
+              .getEdges()
+              .filter((e) => e.id === item.id)
+              .map((e) => e.model);
+
       await deleteByElementId(item.kind, item.id);
       if (inspected()?.id === item.id) setInspected(null);
       graph.select(null);
       removeItem(item);
-      flash(t("edit.deleted"));
+
+      offerUndo(t("edit.deleted"), {
+        label:
+          item.kind === "node"
+            ? t("undo.deleteNode", { name: captionFor(nodeModel) })
+            : t("undo.deleteRel", { name: item.title }),
+        undo: async () => {
+          if (item.kind === "node") {
+            const restored = await createNode(
+              nodeModel.labels,
+              nodeModel.properties
+            );
+            undo.rename(nodeModel.id, restored.id);
+            showNode(restored, at);
+          }
+          await restoreRels(rels);
+        },
+      });
     } catch (err) {
       flash(failed(err));
     }
+  }
+
+  // ---------- undo ----------
+
+  const undo = createUndoStack();
+
+  /** Remembers a step and offers to take it back right in the notice. */
+  function offerUndo(text: string, step: UndoStep) {
+    undo.push(step);
+    flash(text, { label: t("undo.button"), run: () => void undoLast() });
+  }
+
+  /** Ctrl+Z, or the button in the notice: takes back the newest step. */
+  async function undoLast() {
+    const step = undo.pop();
+    if (!step) {
+      flash(t("undo.nothing"));
+      return;
+    }
+    try {
+      await step.undo();
+      flash(t("undo.done", { what: step.label }));
+    } catch (err) {
+      flash(failed(err));
+    }
+  }
+
+  /** Taking back a creation: delete it again (under its current id). */
+  async function deleteForUndo(kind: "node" | "relationship", id: string) {
+    const current = undo.resolve(id);
+    await deleteByElementId(kind, current);
+    if (inspected()?.id === current) setInspected(null);
+    removeItem({ kind, id: current });
+  }
+
+  /** Creates relationships again; ends that no longer exist are skipped. */
+  async function restoreRels(rels: GraphRel[]) {
+    for (const rel of rels) {
+      try {
+        const restored = await createRelationship(
+          undo.resolve(rel.startId),
+          undo.resolve(rel.endId),
+          rel.type,
+          rel.properties
+        );
+        undo.rename(rel.id, restored.id);
+        showRel(restored);
+      } catch (err) {
+        console.warn("Relationship not restored", rel, err);
+      }
+    }
+  }
+
+  /** Puts a node (new or restored) on screen and into the current level. */
+  function showNode(model: GraphNode, at?: PointData) {
+    if (at) {
+      graph.addNodeAt(model, at);
+    } else {
+      const data = emptyGraph();
+      data.nodes.set(model.id, model);
+      graph.addData(data);
+    }
+    trail().at(-1)?.data.nodes.set(model.id, model);
+    refreshLegend();
+    minimap?.draw();
+  }
+
+  /** Shows a relationship if both its nodes are on screen. */
+  function showRel(rel: GraphRel) {
+    const data = emptyGraph();
+    data.rels.set(rel.id, rel);
+    graph.addData(data);
+    const level = trail().at(-1)?.data;
+    if (level?.nodes.has(rel.startId) && level.nodes.has(rel.endId)) {
+      level.rels.set(rel.id, rel);
+    }
+    minimap?.draw();
   }
 
   /** Right-click on the canvas: what is under the mouse decides the menu. */
@@ -553,26 +681,53 @@ const Graph: Component<{ data: GraphData }> = (props) => {
         })
       : t("edit.deleteRel", { name: item.title });
 
-  async function saveProperties(
-    item: Inspected,
-    updates: Record<string, unknown>,
-    toRemove: string[]
-  ) {
+  async function saveProperties(item: Inspected, change: SaveChange) {
+    const { updates, toRemove } = change;
     if (item.kind === "node") {
+      const labels = change.labels ?? item.labels;
+      if (change.labels) {
+        await updateNodeLabels(
+          item.id,
+          labels.filter((l) => !item.labels.includes(l)),
+          item.labels.filter((l) => !labels.includes(l))
+        );
+      }
       await updateNodeProperties(item.id, updates, toRemove, item.data);
       const node = graph.getNode(item.id);
-      if (node) graph.updateNodeModel({ ...node.model, properties: updates });
+      const model: GraphNode = {
+        ...(node?.model ?? { id: item.id }),
+        labels,
+        properties: updates,
+      };
+      graph.updateNodeModel(model);
+      for (const { data } of trail()) {
+        if (data.nodes.has(item.id)) data.nodes.set(item.id, model);
+      }
+      setInspected({ ...item, labels, data: updates });
+    } else if (change.type) {
+      // A new type means a new relationship (and a new id).
+      const rel = await retypeRelationship(
+        item.id,
+        change.type,
+        buildPropertyPatch(updates, [], item.data)
+      );
+      undo.rename(item.id, rel.id);
+      removeItem(item);
+      showRel(rel);
+      const edge = graph.getEdges().find((e) => e.id === rel.id);
+      if (edge) inspectEdge(edge);
+      else setInspected(null);
     } else {
       await updateRelationshipProperties(item.id, updates, toRemove, item.data);
       const edge = graph.getEdges().find((e) => e.id === item.id);
       if (edge) graph.updateEdgeModel({ ...edge.model, properties: updates });
+      setInspected({ ...item, data: updates });
     }
-    setInspected({ ...item, data: updates });
     refreshLegend();
     flash(t("graph.saved"));
   }
 
-  function removeItem(item: Inspected) {
+  function removeItem(item: Pick<Inspected, "kind" | "id">) {
     if (item.kind === "node") graph.removeNode(item.id);
     else graph.removeEdge(item.id);
     // Gone from every level of the drill-down path too, so going back
@@ -667,6 +822,17 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       "keydown",
       (event) => {
         if (event.key === "Escape" && graph.linking) graph.cancelLink();
+        // Ctrl+Z (Cmd+Z): take back the last create or delete, unless the
+        // keys are meant for a text field.
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          !event.shiftKey &&
+          event.key.toLowerCase() === "z" &&
+          !isTyping(event.target)
+        ) {
+          event.preventDefault();
+          void undoLast();
+        }
       },
       { signal }
     );
@@ -874,9 +1040,23 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       </Show>
 
       <Show when={notice()}>
-        {(text) => (
-          <div class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-slate-800/90 px-3 py-1.5 text-xs text-white shadow">
-            {text()}
+        {(current) => (
+          <div class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-lg bg-slate-800/90 px-3 py-1.5 text-xs text-white shadow">
+            {current().text}
+            <Show when={current().action}>
+              {(action) => (
+                <button
+                  type="button"
+                  class="font-semibold text-blue-300 hover:text-blue-200"
+                  onClick={() => {
+                    setNotice(null);
+                    action().run();
+                  }}
+                >
+                  {action().label}
+                </button>
+              )}
+            </Show>
           </div>
         )}
       </Show>
@@ -919,11 +1099,12 @@ const Graph: Component<{ data: GraphData }> = (props) => {
               graph.select(null);
               setInspected(null);
             }}
-            onDeleted={() => removeItem(item)}
-            onUpdateAll={(updates, toRemove) =>
-              saveProperties(item, updates, toRemove).catch((err) => {
+            suggestions={schema()}
+            onDelete={() => setToDelete(item)}
+            onSave={(change) =>
+              saveProperties(item, change).catch((err) => {
                 console.error(err);
-                flash(t("graph.saveFailed"));
+                flash(failed(err));
               })
             }
           />

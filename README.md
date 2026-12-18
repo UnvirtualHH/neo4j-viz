@@ -23,6 +23,11 @@ the official [neo4j-driver](https://github.com/neo4j/neo4j-javascript-driver).
   context menu (create a node at that spot, connect, load neighbours,
   delete), the "+" button, or Shift+drag from one node to another to
   draw a relationship
+- Change a node's labels and a relationship's type in its properties
+  dialog; dates, times, durations and points are edited in place, keeping
+  their time zone or coordinate system
+- Undo (Ctrl+Z, or the button in the notice) for creating and deleting:
+  a deleted node comes back with its properties and relationships
 - Query history and favorites, stored locally in the browser
 - Export as PNG or SVG
 - German and English UI, light and dark theme

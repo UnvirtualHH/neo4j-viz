@@ -302,7 +302,6 @@ export async function createNode(
   labels: readonly string[],
   props: Params = {}
 ): Promise<GraphNode> {
-  if (labels.length === 0) throw new Error("A node needs a label");
   const result = await runCypherQuery(
     createNodeQuery(labels),
     { props },
@@ -329,4 +328,75 @@ export async function createRelationship(
   const rel = [...result.graph.rels.values()][0];
   if (!rel) throw new Error("Relationship was not created");
   return rel;
+}
+
+// ========== Labels, types and undo ==========
+
+export function updateLabelsQuery(
+  add: readonly string[],
+  remove: readonly string[]
+): string {
+  const lines = ["MATCH (n) WHERE elementId(n) = $id"];
+  if (add.length)
+    lines.push(`SET n${add.map((l) => `:${quoteName(l)}`).join("")}`);
+  if (remove.length)
+    lines.push(`REMOVE n${remove.map((l) => `:${quoteName(l)}`).join("")}`);
+  lines.push("RETURN n");
+  return lines.join("\n");
+}
+
+/** Adds and removes labels of a node. */
+export async function updateNodeLabels(
+  elementId: string,
+  add: readonly string[],
+  remove: readonly string[]
+): Promise<void> {
+  if (!add.length && !remove.length) return;
+  await runCypherQuery(
+    updateLabelsQuery(add, remove),
+    { id: elementId },
+    { recordHistory: false }
+  );
+}
+
+export function retypeQuery(type: string): string {
+  return [
+    "MATCH (a)-[r]->(b) WHERE elementId(r) = $id",
+    `CREATE (a)-[r2:${quoteName(type)}]->(b)`,
+    "SET r2 = $props",
+    "DELETE r",
+    "RETURN a, r2, b",
+  ].join("\n");
+}
+
+/**
+ * Gives a relationship another type. Neo4j cannot rename a type, so this
+ * creates a copy with the new type and `props` between the same nodes and
+ * deletes the old one, in one query. The copy has a new id.
+ */
+export async function retypeRelationship(
+  elementId: string,
+  type: string,
+  props: Params
+): Promise<GraphRel> {
+  const result = await runCypherQuery(
+    retypeQuery(type),
+    { id: elementId, props },
+    { recordHistory: false }
+  );
+  const rel = [...result.graph.rels.values()][0];
+  if (!rel) throw new Error("Relationship was not changed");
+  return rel;
+}
+
+/** All relationships of a node in the database (to restore them after deleting it). */
+export async function getRelationshipsOf(
+  elementId: string
+): Promise<GraphRel[]> {
+  const result = await runCypherQuery(
+    "MATCH (n)-[r]-(m) WHERE elementId(n) = $id RETURN n, r, m",
+    { id: elementId },
+    { recordHistory: false }
+  );
+  return [...result.graph.rels.values()];
 }
