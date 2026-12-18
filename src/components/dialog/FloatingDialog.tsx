@@ -11,6 +11,11 @@ type FloatingDialogProps = {
   initialSize?: { width: number; height: number };
   closable?: boolean;
   resizable?: boolean;
+  /**
+   * As tall as the content (within limits) until the user resizes the
+   * dialog; from then on it keeps the height they chose.
+   */
+  fitHeight?: boolean;
   minimizable?: boolean;
   draggable?: boolean;
   trayable?: boolean;
@@ -33,6 +38,10 @@ const FloatingDialog: Component<FloatingDialogProps> = (props) => {
   );
   const [dragging, setDragging] = createSignal(false);
   const [resizing, setResizing] = createSignal(false);
+  // Becomes true once the user resizes a fitHeight dialog by hand.
+  const [heightChosen, setHeightChosen] = createSignal(false);
+  const fitting = () => props.fitHeight === true && !heightChosen();
+  let dialogRef: HTMLDivElement | undefined;
 
   let dragOffset = { x: 0, y: 0 };
   let resizeStart = { x: 0, y: 0, width: 0, height: 0 };
@@ -51,8 +60,12 @@ const FloatingDialog: Component<FloatingDialogProps> = (props) => {
       x: e.clientX,
       y: e.clientY,
       width: size().width,
-      height: size().height,
+      // While fitting, the height on screen is the one to start from.
+      height: fitting()
+        ? (dialogRef?.offsetHeight ?? size().height)
+        : size().height,
     };
+    setHeightChosen(true);
     e.stopPropagation();
   };
 
@@ -109,18 +122,21 @@ const FloatingDialog: Component<FloatingDialogProps> = (props) => {
   return (
     <Show when={!hiddenToTray()}>
       <div
+        ref={(el) => {
+          dialogRef = el;
+        }}
         class={[
           "floating-dialog",
           dragging() ? "glass" : "bg-slate-700",
           props.class,
           animatingOut() ? "fade-slide-out" : "fade-slide-in",
-          { minimized: minimized() },
+          { minimized: minimized(), "fit-height": fitting() },
         ]}
         style={{
           top: `${position().y}px`,
           left: `${position().x}px`,
           width: `${size().width}px`,
-          height: minimized() ? "auto" : `${size().height}px`,
+          height: minimized() || fitting() ? "auto" : `${size().height}px`,
           position: "absolute",
           "z-index": 2000,
         }}
