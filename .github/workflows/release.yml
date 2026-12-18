@@ -100,7 +100,9 @@ jobs:
         with:
           path: dist
       - name: Zip for the release
-        run: cd dist && zip -qr "../neo4j-viz-${{ needs.version.outputs.version }}.zip" .
+        run: |
+          cp LICENSE.md dist/
+          cd dist && zip -qr "../neo4j-viz-${{ needs.version.outputs.version }}.zip" .
       - uses: actions/upload-artifact@v7
         with:
           name: app-zip

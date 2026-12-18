@@ -30,7 +30,7 @@
     "category": "DeveloperTool",
     "shortDescription": "Neo4j graph explorer",
     "longDescription": "Explore, edit and back up Neo4j graphs.",
-    "copyright": "MIT License",
+    "copyright": "© 2025-2026 Florian Hell and Joshua Hell",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
