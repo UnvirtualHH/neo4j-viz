@@ -7,6 +7,7 @@ import {
   isNeo4jRelationship,
   mapRecords,
   type RecordLike,
+  toTableValue,
 } from "./cypher";
 
 const id = { low: 0, high: 0 };
@@ -155,5 +156,24 @@ describe("buildPropertyPatch", () => {
   it("keeps hostile property names as plain map keys", () => {
     const evil = "x = 1 DETACH DELETE n //";
     expect(buildPropertyPatch({ [evil]: "v" })).toEqual({ [evil]: "v" });
+  });
+});
+
+describe("toTableValue", () => {
+  it("writes geographic points as latitude/longitude", () => {
+    const place = new neo4j.types.Point(neo4j.int(4326), 23.7, 38.1);
+    expect(toTableValue(place)).toBe(
+      "point({latitude: 38.1, longitude: 23.7})"
+    );
+  });
+
+  it("writes cartesian 3D points with x/y/z", () => {
+    const p = new neo4j.types.Point(neo4j.int(9157), 1, 2, 3);
+    expect(toTableValue(p)).toBe("point({x: 1, y: 2, z: 3})");
+  });
+
+  it("writes dates in ISO format, also inside lists", () => {
+    const d = new neo4j.types.Date(2024, 5, 1);
+    expect(toTableValue([d])).toEqual(["2024-05-01"]);
   });
 });

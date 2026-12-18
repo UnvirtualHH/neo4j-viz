@@ -21,6 +21,7 @@ import {
 import { useSetting } from "../store/settings";
 import { isDark } from "../store/theme";
 import debounce from "../utils/debounce";
+import Breadcrumbs from "./graph/Breadcrumbs";
 import ExportControl from "./graph/ExportControl";
 import LayoutSwitcher from "./graph/LayoutSwitcher";
 import Legend, { type LegendEntry } from "./graph/Legend";
@@ -31,6 +32,17 @@ import Search from "./search/Search";
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4;
+
+type TrailLevel = {
+  label: string;
+  data: GraphData;
+  centerId?: string;
+  positions?: Map<string, { x: number; y: number }>;
+  view?: { x: number; y: number; scale: number };
+};
+
+/** Most relationships loaded for one drill-down view. */
+const DRILL_LIMIT = 150;
 
 type Inspected = {
   kind: "node" | "relationship";
@@ -50,6 +62,12 @@ const Graph: Component<{ data: GraphData }> = (props) => {
   const [inspected, setInspected] = createSignal<Inspected | null>(null);
   const [notice, setNotice] = createSignal<string | null>(null);
   const [legend, setLegend] = createSignal<LegendEntry[]>([]);
+  /**
+   * Drill-down path. Level 0 is the query result; each double-click adds
+   * the neighbourhood of one node. Leaving a level stores its picture
+   * (node positions and viewport) so going back shows it unchanged.
+   */
+  const [trail, setTrail] = createSignal<TrailLevel[]>([]);
   const refreshLegend = () => setLegend(graph.labelSummary());
   const zoomSetting = useSetting("requireCtrlForZoom");
 
@@ -76,7 +94,8 @@ const Graph: Component<{ data: GraphData }> = (props) => {
   const graph = new NetworkGraph({
     onDragStart: cancelAutoFit,
     onNodeClick: (node) => inspectNode(node),
-    onNodeDoubleClick: (node) => expand(node),
+    onNodeDoubleClick: (node, { shift }) =>
+      shift ? expand(node) : drillInto(node),
     onEdgeClick: (edge) => inspectEdge(edge),
     onLayoutSettled: () => {
       if (fitPending) {
@@ -94,9 +113,10 @@ const Graph: Component<{ data: GraphData }> = (props) => {
 
   // ---------- view ----------
 
-  function fitView(animate: boolean) {
+  /** Zoom and centre that show the whole graph, or null without nodes. */
+  function fitTarget() {
     const box = graph.bounds();
-    if (!viewport || !box) return;
+    if (!viewport || !box) return null;
     const margin = 80;
     const scale = Math.min(
       MAX_ZOOM,
@@ -110,6 +130,13 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       )
     );
     const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    return { scale, center };
+  }
+
+  function fitView(animate: boolean) {
+    const target = fitTarget();
+    if (!viewport || !target) return;
+    const { scale, center } = target;
     if (animate) {
       viewport.animate({
         time: 500,
@@ -124,6 +151,25 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       viewport.moveCenter(center);
       setZoomLevel(scale);
     }
+  }
+
+  /**
+   * While a new result is still being laid out, the view glides along with
+   * it, so a big graph is seen whole while it unfolds instead of as a
+   * zoomed-in corner. Ends with the animated fit once the layout settles,
+   * or as soon as the user moves the view.
+   */
+  function followLayout() {
+    const target = fitPending ? fitTarget() : null;
+    if (!viewport || !target) return;
+    const k = 0.12;
+    const zoom = viewport.scale.x + (target.scale - viewport.scale.x) * k;
+    const at = viewport.center;
+    viewport.setZoom(zoom, true);
+    viewport.moveCenter(
+      at.x + (target.center.x - at.x) * k,
+      at.y + (target.center.y - at.y) * k
+    );
   }
 
   /** Zooms around a point on screen (default: the middle). */
@@ -184,6 +230,87 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       flash(t("graph.expandFailed"));
     }
   }
+
+  /** Shows one level of the drill-down path. */
+  function showLevel(level: TrailLevel) {
+    setInspected(null);
+    graph.setData(level.data, {
+      centerId: level.centerId,
+      positions: level.positions,
+    });
+    refreshLegend();
+    if (searchTerm) {
+      setMatchCount(graph.highlight(searchTerm));
+      setMatchIndex(null);
+    }
+    if (level.view && viewport) {
+      fitPending = false;
+      viewport.setZoom(level.view.scale, true);
+      viewport.moveCenter(level.view.x, level.view.y);
+      setZoomLevel(level.view.scale);
+    } else {
+      viewport?.moveCenter(0, 0);
+      fitPending = level.data.nodes.size > 0;
+    }
+    minimap?.draw();
+  }
+
+  /** Remembers how the current level looks before leaving it. */
+  function snapshotCurrentLevel() {
+    const levels = trail();
+    const current = levels[levels.length - 1];
+    if (!current || !viewport) return;
+    current.positions = graph.positions();
+    current.view = {
+      x: viewport.center.x,
+      y: viewport.center.y,
+      scale: viewport.scale.x,
+    };
+  }
+
+  /** Set while a drill-down is loading, so repeated clicks add nothing. */
+  let drilling = false;
+
+  /** Double-click: a new view with just this node and its neighbours. */
+  async function drillInto(node: Node) {
+    const levels = trail();
+    // Already looking at this node, or still loading the previous click.
+    if (drilling || levels[levels.length - 1]?.centerId === node.id) return;
+    // A node visited before: return to its level instead of looping.
+    const visited = levels.findIndex((level) => level.centerId === node.id);
+    if (visited !== -1) {
+      goToLevel(visited);
+      return;
+    }
+    drilling = true;
+    try {
+      const data = await getNeighbours(node.id, DRILL_LIMIT);
+      if (!data.nodes.has(node.id)) data.nodes.set(node.id, node.model);
+      snapshotCurrentLevel();
+      const level: TrailLevel = { label: node.label, data, centerId: node.id };
+      setTrail([...trail(), level]);
+      showLevel(level);
+      if (data.rels.size >= DRILL_LIMIT) {
+        flash(t("graph.limited", { count: DRILL_LIMIT }));
+      }
+    } catch (err) {
+      console.error(err);
+      flash(t("graph.expandFailed"));
+    } finally {
+      drilling = false;
+    }
+  }
+
+  /** Back to an earlier level (breadcrumb click, Backspace, mouse back). */
+  function goToLevel(index: number) {
+    const levels = trail();
+    if (index < 0 || index >= levels.length - 1) return;
+    const kept = levels.slice(0, index + 1);
+    setTrail(kept);
+    showLevel(kept[index]);
+  }
+
+  const goBack = () => goToLevel(trail().length - 2);
 
   async function saveProperties(
     item: Inspected,
@@ -256,7 +383,11 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       }
     });
     pixiApp.stage.addChild(viewport);
-    pixiApp.ticker.add((ticker) => graph.update(ticker.deltaMS));
+    const view = viewport;
+    pixiApp.ticker.add((ticker) => {
+      followLayout();
+      graph.update(ticker.deltaMS, view.getVisibleBounds());
+    });
 
     canvasRef.addEventListener(
       "wheel",
@@ -273,6 +404,35 @@ const Graph: Component<{ data: GraphData }> = (props) => {
       { signal, passive: false }
     );
     window.addEventListener("resize", resize, { signal });
+
+    // Back in the drill-down path: Backspace or Alt+Left (not while typing),
+    // and the mouse's back button.
+    const isTyping = (target: EventTarget | null) =>
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (trail().length < 2 || isTyping(event.target)) return;
+        const back =
+          (event.key === "Backspace" && !event.altKey) ||
+          (event.key === "ArrowLeft" && event.altKey);
+        if (!back) return;
+        event.preventDefault();
+        goBack();
+      },
+      { signal }
+    );
+    window.addEventListener(
+      "mouseup",
+      (event) => {
+        if (event.button !== 3 || trail().length < 2) return;
+        event.preventDefault(); // keeps the browser from leaving the page
+        goBack();
+      },
+      { signal }
+    );
 
     minimap = createMinimap(pixiApp, viewport, graph);
     setReady(true);
@@ -308,16 +468,9 @@ const Graph: Component<{ data: GraphData }> = (props) => {
     () => ({ isReady: ready(), data: props.data }),
     ({ isReady, data }) => {
       if (!isReady) return;
-      setInspected(null);
-      graph.setData(data);
-      refreshLegend();
-      if (searchTerm) {
-        setMatchCount(graph.highlight(searchTerm));
-        setMatchIndex(null);
-      }
-      viewport?.moveCenter(0, 0);
-      fitPending = data.nodes.size > 0;
-      minimap?.draw();
+      const root: TrailLevel = { label: t("graph.trail.root"), data };
+      setTrail([root]);
+      showLevel(root);
     }
   );
 
@@ -398,7 +551,10 @@ const Graph: Component<{ data: GraphData }> = (props) => {
         </div>
       </Show>
 
-      <Legend entries={legend()} onStyleChange={() => graph.restyle()} />
+      <div class="fixed top-14 left-16 z-30 flex flex-col items-start gap-2">
+        <Breadcrumbs crumbs={trail()} onSelect={goToLevel} />
+        <Legend entries={legend()} onStyleChange={() => graph.restyle()} />
+      </div>
 
       <LayoutSwitcher
         selected={selectedLayout()}

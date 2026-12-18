@@ -8,7 +8,12 @@ import {
   type Simulation,
   type SimulationLinkDatum,
 } from "d3-force";
-import { Container, type FederatedPointerEvent, type PointData } from "pixi.js";
+import {
+  Container,
+  type FederatedPointerEvent,
+  Graphics,
+  type PointData,
+} from "pixi.js";
 import Edge from "./edge";
 import { radialLayout, treeLayout } from "./layout/static";
 import {
@@ -30,7 +35,8 @@ export type LayoutType = "force" | "radial" | "tree";
 
 export type NetworkGraphEvents = {
   onNodeClick?: (node: Node) => void;
-  onNodeDoubleClick?: (node: Node) => void;
+  /** `shift`: Shift was held (expand in place instead of drilling in). */
+  onNodeDoubleClick?: (node: Node, info: { shift: boolean }) => void;
   onEdgeClick?: (edge: Edge) => void;
   /** The user started dragging a node. */
   onDragStart?: (node: Node) => void;
@@ -56,10 +62,23 @@ const easeInOut = (t: number) =>
  *
  * Call `update()` once per frame (Pixi ticker).
  */
+/** A rectangle in graph coordinates. */
+type Bounds = { x: number; y: number; width: number; height: number };
+
+/** How far outside the view something may reach and still be drawn. */
+const CULL_MARGIN = 60;
+/** How far a self loop or a bent line can stick out beyond its nodes. */
+const LOOP_REACH = 120;
+
 class NetworkGraph extends Container {
   #nodes = new Map<string, Node>();
   #edges = new Map<string, Edge>();
   #edgeLayer = new Container();
+  /** Every relationship's line and arrow, painted together (see Edge). */
+  #lines = new Graphics();
+  #linesDirty = true;
+  /** The view the lines were last painted for (they skip what is outside). */
+  #linesView: Bounds | null = null;
   #nodeLayer = new Container();
   #events: NetworkGraphEvents;
 
@@ -83,6 +102,7 @@ class NetworkGraph extends Container {
     resolution: renderResolution(),
     captions: true,
     edgeLabels: true,
+    plainNodes: false,
   };
 
   #drag: {
@@ -97,7 +117,7 @@ class NetworkGraph extends Container {
   constructor(events: NetworkGraphEvents = {}) {
     super();
     this.#events = events;
-    this.addChild(this.#edgeLayer, this.#nodeLayer);
+    this.addChild(this.#lines, this.#edgeLayer, this.#nodeLayer);
     this.eventMode = "static";
     this.on("globalpointermove", this.#onPointerMove, this);
 
@@ -117,18 +137,57 @@ class NetworkGraph extends Container {
   // ---------- data ----------
 
   /** Replaces everything on screen with `graph`. */
-  setData(graph: GraphData) {
+  /**
+   * Replaces everything on screen.
+   * - `centerId`: this node starts in the middle and stays pinned there
+   *   (used for drill-down views around one node).
+   * - `positions`: put nodes back where they were (returning to an earlier
+   *   view); the layout then only settles gently instead of starting over.
+   */
+  setData(
+    graph: GraphData,
+    options: {
+      centerId?: string;
+      positions?: ReadonlyMap<string, PointData>;
+    } = {}
+  ) {
     this.#clear();
+    const { centerId, positions } = options;
     const nodes = [...graph.nodes.values()];
+    if (centerId) {
+      nodes.sort(
+        (a, b) => Number(b.id === centerId) - Number(a.id === centerId)
+      );
+    }
     // Start on a compact sunflower spiral; the layout spreads it out.
     nodes.forEach((model, i) => {
       const r = 18 * Math.sqrt(i + 0.5);
       const a = i * Math.PI * (3 - Math.sqrt(5));
-      this.#addNode(model, { x: r * Math.cos(a), y: r * Math.sin(a) });
+      const at = positions?.get(model.id) ?? {
+        x: model.id === centerId ? 0 : r * Math.cos(a),
+        y: model.id === centerId ? 0 : r * Math.sin(a),
+      };
+      this.#addNode(model, at);
     });
+    if (centerId) {
+      const center = this.#nodes.get(centerId);
+      if (center) {
+        center.fx = center.x;
+        center.fy = center.y;
+      }
+    }
     for (const rel of drawableRels(graph)) this.#addEdge(rel);
     this.#afterStructureChange();
-    this.#runLayout(1);
+    this.#runLayout(positions ? 0.02 : 1);
+  }
+
+  /** Where every node is now, to restore the picture later. */
+  positions(): Map<string, PointData> {
+    const out = new Map<string, PointData>();
+    for (const node of this.#nodes.values()) {
+      out.set(node.id, { x: node.x, y: node.y });
+    }
+    return out;
   }
 
   /**
@@ -302,12 +361,16 @@ class NetworkGraph extends Container {
       resolution: base * (zoom < 1.4 ? 1 : zoom < 2.8 ? 2 : 4),
       captions: zoom >= 0.35,
       edgeLabels: zoom >= 0.65,
+      // Shadows and sheen are below a pixel this far out; plain circles
+      // are a third of the shapes to draw.
+      plainNodes: zoom < 0.45,
     };
     const d = this.#detail;
     if (
       next.resolution === d.resolution &&
       next.captions === d.captions &&
-      next.edgeLabels === d.edgeLabels
+      next.edgeLabels === d.edgeLabels &&
+      next.plainNodes === d.plainNodes
     ) {
       return;
     }
@@ -316,6 +379,7 @@ class NetworkGraph extends Container {
         node.setTextResolution(next.resolution);
       }
       node.setCaptionVisible(next.captions);
+      node.setPlain(next.plainNodes);
     }
     for (const edge of this.#edges.values()) {
       if (next.resolution !== d.resolution) {
@@ -327,7 +391,46 @@ class NetworkGraph extends Container {
     this.#dirty = true;
   }
 
-  update(deltaMS: number) {
+  /**
+   * Leaves out what lies outside `view` (graph coordinates; null: nothing).
+   * With thousands of nodes the GPU spends most of its time on circles and
+   * captions nobody can see, so this matters more than anything else.
+   */
+  #cull(view: Bounds | null) {
+    if (!view) {
+      for (const node of this.#nodes.values()) node.culled = false;
+      for (const edge of this.#edges.values()) edge.cullLabel(null);
+      return;
+    }
+    // Room for shadows, the selection ring and labels sticking out.
+    const m = CULL_MARGIN;
+    const left = view.x - m;
+    const top = view.y - m;
+    const right = view.x + view.width + m;
+    const bottom = view.y + view.height + m;
+    for (const node of this.#nodes.values()) {
+      const { x, y } = node.position;
+      const r = node.radius;
+      node.culled =
+        x + r < left || x - r > right || y + r < top || y - r > bottom;
+    }
+    for (const edge of this.#edges.values()) {
+      edge.cullLabel({ left, top, right, bottom });
+    }
+  }
+
+  /** Draws everything, also what is off screen (for image export). */
+  showAll() {
+    this.#cull(null);
+    this.#linesView = null;
+    this.#paintLines();
+  }
+
+  /**
+   * Call once per frame. `view` is the visible part of the graph in graph
+   * coordinates; what lies outside it is not drawn.
+   */
+  update(deltaMS: number, view: Bounds | null = null) {
     this.#updateDetail();
     if (this.#tween) {
       this.#tween.elapsed += deltaMS;
@@ -367,6 +470,74 @@ class NetworkGraph extends Container {
       this.#orientLoops();
       for (const edge of this.#edges.values()) edge.draw();
       this.#dirty = false;
+    }
+    // Lines outside the view are left out, so moving the view repaints them.
+    const last = this.#linesView;
+    if (
+      !last !== !view ||
+      (last &&
+        view &&
+        (last.x !== view.x ||
+          last.y !== view.y ||
+          last.width !== view.width ||
+          last.height !== view.height))
+    ) {
+      this.#linesView = view && { ...view };
+      this.#linesDirty = true;
+    }
+    if (this.#linesDirty) this.#paintLines();
+    this.#cull(view);
+  }
+
+  /**
+   * Paints all lines and arrows into one Graphics. Each stroke or fill call
+   * costs about as much as the shapes in it, so relationships that look the
+   * same are traced together and painted with one call per look: faded ones
+   * first, highlighted ones last so they lie on top.
+   */
+  #paintLines() {
+    this.#linesDirty = false;
+    const view = this.#linesView;
+    const m = CULL_MARGIN;
+    const groups = new Map<string, { rank: number; edges: Edge[] }>();
+    for (const edge of this.#edges.values()) {
+      if (view) {
+        // Skip lines whose two ends lie beyond the same side of the view.
+        const a = edge.startNode.position;
+        const b = edge.endNode.position;
+        const reach = LOOP_REACH;
+        if (
+          (a.x < view.x - m - reach && b.x < view.x - m - reach) ||
+          (a.y < view.y - m - reach && b.y < view.y - m - reach) ||
+          (a.x > view.x + view.width + m + reach &&
+            b.x > view.x + view.width + m + reach) ||
+          (a.y > view.y + view.height + m + reach &&
+            b.y > view.y + view.height + m + reach)
+        ) {
+          continue;
+        }
+      }
+      const { color, width, alpha } = edge.style;
+      const rank = edge.emphasized ? 2 : alpha < 1 ? 0 : 1;
+      const key = `${rank}|${color}|${width}|${alpha}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = { rank, edges: [] };
+        groups.set(key, group);
+      }
+      group.edges.push(edge);
+    }
+    const g = this.#lines;
+    g.clear();
+    const ordered = [...groups.values()].sort((a, b) => a.rank - b.rank);
+    for (const { edges } of ordered) {
+      const { color, width, alpha } = edges[0].style;
+      for (const edge of edges) edge.traceLine(g);
+      // Butt caps: round ones cost twice the triangles and can't be seen
+      // on lines this thin; miter joins suit the gently curved ones.
+      g.stroke({ color, width, alpha, cap: "butt", join: "miter" });
+      for (const edge of edges) edge.traceArrow(g);
+      g.fill({ color, alpha });
     }
   }
 
@@ -408,6 +579,7 @@ class NetworkGraph extends Container {
       ?.links(links);
     this.#assignBends();
     this.#dirty = true;
+    this.#linesDirty = true;
     // Removed items must not stay in focus; new ones join the current fade.
     if (this.#selected?.destroyed) this.#selected = null;
     if (this.#hovered?.destroyed) this.#hovered = null;
@@ -529,11 +701,12 @@ class NetworkGraph extends Container {
     node.on("pointerdown", (e) => this.#onNodeDown(node, e));
     node.on("pointerup", () => this.#endDrag());
     node.on("pointerupoutside", () => this.#endDrag());
-    node.on("pointertap", () => this.#onNodeTap(node));
+    node.on("pointertap", (e) => this.#onNodeTap(node, e.shiftKey));
     node.on("pointerover", () => this.#focus(node));
     node.on("pointerout", () => this.#focus(null));
     node.setTextResolution(this.#detail.resolution);
     node.setCaptionVisible(this.#detail.captions);
+    node.setPlain(this.#detail.plainNodes);
     this.#nodes.set(model.id, node);
     this.#nodeLayer.addChild(node);
   }
@@ -545,6 +718,9 @@ class NetworkGraph extends Container {
     const edge = new Edge(rel, start, end);
     edge.setTextResolution(this.#detail.resolution);
     edge.labelsEnabled = this.#detail.edgeLabels;
+    edge.onChanged = () => {
+      this.#linesDirty = true;
+    };
     edge.on("pointerdown", (e) => e.stopPropagation());
     edge.on("pointertap", () => this.#events.onEdgeClick?.(edge));
     this.#edges.set(rel.id, edge);
@@ -563,6 +739,7 @@ class NetworkGraph extends Container {
   }
 
   #applyFocus() {
+    this.#linesDirty = true;
     const item = this.#hovered ?? this.#selected;
     if (!item) {
       for (const n of this.#nodes.values()) n.alpha = 1;
@@ -640,7 +817,7 @@ class NetworkGraph extends Container {
     }
   }
 
-  #onNodeTap(node: Node) {
+  #onNodeTap(node: Node, shift: boolean) {
     if (this.#suppressTap) {
       this.#suppressTap = false;
       return;
@@ -648,7 +825,7 @@ class NetworkGraph extends Container {
     if (this.#pendingClick) {
       clearTimeout(this.#pendingClick);
       this.#pendingClick = null;
-      this.#events.onNodeDoubleClick?.(node);
+      this.#events.onNodeDoubleClick?.(node, { shift });
       return;
     }
     this.#pendingClick = setTimeout(() => {

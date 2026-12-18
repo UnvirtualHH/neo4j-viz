@@ -46,7 +46,13 @@
     "expandFailed": "Could not load neighbours",
     "saved": "Saved",
     "saveFailed": "Saving failed",
-    "hint": "Double-click a node to load its neighbours"
+    "hint": "Double-click: details of a node, Shift+double-click: add its neighbours",
+    "trail": {
+      "label": "View history",
+      "root": "Graph",
+      "back": "Back (Backspace)"
+    },
+    "limited": "Only the first {{ count }} relationships loaded"
   },
   "search": {
     "placeholder": "Search graph...",

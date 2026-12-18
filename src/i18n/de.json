@@ -46,7 +46,13 @@
     "expandFailed": "Nachbarn konnten nicht geladen werden",
     "saved": "Gespeichert",
     "saveFailed": "Speichern fehlgeschlagen",
-    "hint": "Doppelklick auf einen Knoten lädt seine Nachbarn"
+    "hint": "Doppelklick: Details eines Knotens, Shift+Doppelklick: Nachbarn dazuladen",
+    "trail": {
+      "label": "Ansichtsverlauf",
+      "root": "Graph",
+      "back": "Zurück (Backspace)"
+    },
+    "limited": "Nur die ersten {{ count }} Beziehungen geladen"
   },
   "search": {
     "placeholder": "Graph durchsuchen...",

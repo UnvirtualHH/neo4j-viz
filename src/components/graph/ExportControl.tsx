@@ -15,6 +15,9 @@ const ExportControl: Component<ExportControlProps> = (props) => {
   const handleExportPNG = () => {
     const app = props.getPixiApp?.();
     if (app?.renderer && app.stage) {
+      // Off-screen parts are normally skipped; the image needs all of it.
+      // The next frame culls again.
+      props.getGraph?.()?.showAll?.();
       exportGraphAsPNG(
         app.renderer,
         app.stage,
