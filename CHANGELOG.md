@@ -3,6 +3,15 @@
 What changed from version to version. The newest version comes first.
 A release takes its notes from its section here.
 
+## 0.4.0
+
+### New
+
+- Desktop app for Windows, macOS and Linux, built with Tauri: the same app
+  in its own window, with no HTTPS limits on the connection. Every release
+  now has an installer for Windows, a dmg for macOS (Apple silicon and
+  Intel) and an AppImage and a deb for Linux.
+
 ## 0.3.0
 
 The first release with ready-made builds: on GitHub Pages, as a Docker

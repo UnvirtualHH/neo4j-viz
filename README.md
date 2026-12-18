@@ -12,6 +12,14 @@ the official [neo4j-driver](https://github.com/neo4j/neo4j-javascript-driver).
 The app runs entirely in the browser and talks to Neo4j directly (Bolt over
 WebSocket); there is no server part. Pick what suits you:
 
+- **Desktop app** for Windows, macOS and Linux: download it from the
+  latest [release](https://github.com/UnvirtualHH/neo4j-viz/releases).
+  It connects to any Neo4j, `bolt://` included, with no HTTPS limits. The
+  builds are not signed, so the system warns the first time: on Windows
+  choose "More info" → "Run anyway"; on macOS right-click the app →
+  "Open" (or run `xattr -cr /Applications/neo4j-viz.app` if it says the
+  app is damaged).
+
 - **Online:** <https://unvirtualhh.github.io/neo4j-viz/>. Works right away
   with Neo4j Aura (`neo4j+s://…`). Because the page is served over HTTPS,
   browsers only allow encrypted connections to other machines: use
@@ -178,14 +186,38 @@ tests, and ships:
 - a multi-arch image to `ghcr.io/unvirtualhh/neo4j-viz` (`0.3.0`, `0.3`,
   `latest`),
 - the app to GitHub Pages,
-- a GitHub release with the changelog section as notes and the built app
-  as a zip.
+- a GitHub release with the changelog section as notes, the desktop apps
+  (Windows installer, macOS dmg for Apple silicon and Intel, Linux AppImage
+  and deb) and the built web app as a zip.
 
 A tag with a suffix (`v0.4.0-rc.1`) is a prerelease: image and release,
 but no `latest` and no Pages update. The tag has to match `package.json`.
 
-Once, before the first release: in the repository settings, under Pages,
-choose "GitHub Actions" as the source.
+Once, before the first release, in the repository settings:
+
+- under Pages, choose "GitHub Actions" as the source;
+- under Environments → `github-pages`, add a deployment rule for tags
+  matching `v*` (by default only `main` may deploy, and a release comes
+  from a tag).
+
+## Desktop app
+
+The desktop app ([Tauri](https://tauri.app)) is the same web app in a
+native window, using the system's web view; there is no native code
+beyond opening the window. Building it needs
+[Rust](https://rustup.rs) and, per platform, the
+[Tauri prerequisites](https://tauri.app/start/prerequisites/) (on Windows:
+the Visual Studio C++ build tools).
+
+```bash
+pnpm tauri dev     # the app window on the Vite dev server, with hot reload
+pnpm tauri build   # installer for this platform in src-tauri/target/release/bundle
+```
+
+Its version comes from `package.json`. Without a local Rust setup, let
+GitHub build it: `.github/workflows/desktop.yml` runs for pull requests
+that touch the app (`src-tauri/`, `package.json`) and on demand (Actions →
+Desktop → Run workflow), and attaches the installers to the run.
 
 ## Roadmap
 
