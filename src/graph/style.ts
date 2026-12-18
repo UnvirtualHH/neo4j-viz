@@ -1,10 +1,32 @@
 import type { GraphNode } from "./model";
 
-/** Distinct, friendly colors for node labels (assigned in order of appearance). */
+/** Distinct, friendly colors for node labels (see colorFor). */
 export const PALETTE = [
   0x4c8eda, 0xf79767, 0x57c7e3, 0x8dcc93, 0xf16667, 0xffc454, 0xda7194,
-  0x569480, 0xd9c8ae, 0xc990c0, 0x9b8fdb, 0xa5abb6,
+  0x569480, 0xd9c8ae, 0xc990c0, 0x9b8fdb, 0xecb5c9,
 ];
+
+/** Nodes without a label. No label gets it, so they stay recognisable. */
+export const UNLABELED_COLOR = 0xa5abb6;
+
+/**
+ * The n-th label color: the palette first, then made-up ones in the same
+ * soft tone, their hues spread by the golden angle so neighbours differ.
+ */
+export function colorFor(n: number): number {
+  if (n < PALETTE.length) return PALETTE[n];
+  const hue = ((n - PALETTE.length) * 137.508 + 20) % 360;
+  return hslToRgb(hue, 0.55, 0.65);
+}
+
+function hslToRgb(h: number, s: number, l: number): number {
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) =>
+    l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const byte = (v: number) => Math.round(v * 255);
+  return (byte(f(0)) << 16) | (byte(f(8)) << 8) | byte(f(4));
+}
 
 export type NodeSize = "s" | "m" | "l";
 export const SIZE_RADIUS: Record<NodeSize, number> = { s: 17, m: 24, l: 33 };
@@ -14,6 +36,8 @@ export type LabelStyle = {
   size: NodeSize;
   /** Property shown inside the node; null picks one automatically. */
   caption: string | null;
+  /** Chosen by the user: never changed automatically. */
+  customColor?: boolean;
 };
 
 /** Caption value that shows the label name itself. */
@@ -60,14 +84,45 @@ function saveStyles() {
   }
 }
 
-const DEFAULT_STYLE: LabelStyle = { color: 0xa5abb6, size: "m", caption: null };
+const DEFAULT_STYLE: LabelStyle = {
+  color: UNLABELED_COLOR,
+  size: "m",
+  caption: null,
+};
+
+/**
+ * A color not in `taken` (the colors on screen). The palette comes first,
+ * the color fewest remembered labels have; only when every palette color
+ * is on screen, a made-up one that no label has yet.
+ */
+function freeColor(taken: ReadonlySet<number>): number {
+  const uses = new Map<number, number>();
+  for (const style of labelStyles.values()) {
+    uses.set(style.color, (uses.get(style.color) ?? 0) + 1);
+  }
+  let best: number | null = null;
+  let bestUses = Number.POSITIVE_INFINITY;
+  for (const color of PALETTE) {
+    if (taken.has(color)) continue;
+    const count = uses.get(color) ?? 0;
+    if (count < bestUses) {
+      best = color;
+      bestUses = count;
+    }
+  }
+  if (best !== null) return best;
+  for (let n = PALETTE.length; ; n++) {
+    const color = colorFor(n);
+    if (!taken.has(color) && !uses.has(color)) return color;
+  }
+}
 
 export function styleForLabel(label: string | undefined): LabelStyle {
   if (!label) return DEFAULT_STYLE;
   let style = labelStyles.get(label);
   if (!style) {
     style = {
-      color: PALETTE[labelStyles.size % PALETTE.length],
+      color: freeColor(new Set([UNLABELED_COLOR])),
       size: "m",
       caption: null,
     };
@@ -78,8 +133,38 @@ export function styleForLabel(label: string | undefined): LabelStyle {
 }
 
 export function updateLabelStyle(label: string, patch: Partial<LabelStyle>) {
-  labelStyles.set(label, { ...styleForLabel(label), ...patch });
+  const next = { ...styleForLabel(label), ...patch };
+  if (patch.color !== undefined) next.customColor = true;
+  labelStyles.set(label, next);
   saveStyles();
+}
+
+/**
+ * Makes sure the given labels (the ones on screen, most important first)
+ * all look different. Colors the user chose stay; an automatic color that
+ * repeats an earlier label's color, or the color of unlabeled nodes, is
+ * swapped for a free one. Returns the labels whose color changed.
+ */
+export function ensureDistinctColors(labels: Iterable<string>): Set<string> {
+  const ordered = [...new Set(labels)];
+  const taken = new Set<number>([UNLABELED_COLOR]);
+  // The user's choices are fixed, so they claim their colors first.
+  for (const label of ordered) {
+    const style = styleForLabel(label);
+    if (style.customColor) taken.add(style.color);
+  }
+  const changed = new Set<string>();
+  for (const label of ordered) {
+    const style = styleForLabel(label);
+    if (style.customColor) continue;
+    if (taken.has(style.color)) {
+      labelStyles.set(label, { ...style, color: freeColor(taken) });
+      changed.add(label);
+    }
+    taken.add(styleForLabel(label).color);
+  }
+  if (changed.size > 0) saveStyles();
+  return changed;
 }
 
 export function colorForLabel(label: string | undefined): number {

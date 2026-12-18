@@ -25,6 +25,7 @@ import {
 import Node from "./node";
 import {
   DARK_GRAPH_THEME,
+  ensureDistinctColors,
   type GraphTheme,
   graphTheme,
   LIGHT_GRAPH_THEME,
@@ -154,6 +155,7 @@ class NetworkGraph extends Container {
     this.#clear();
     const { centerId, positions } = options;
     const nodes = [...graph.nodes.values()];
+    this.#distinctColors(nodes);
     if (centerId) {
       nodes.sort(
         (a, b) => Number(b.id === centerId) - Number(a.id === centerId)
@@ -202,6 +204,7 @@ class NetworkGraph extends Container {
     const fresh = [...graph.nodes.values()].filter(
       (n) => !this.#nodes.has(n.id)
     );
+    this.#distinctColors(fresh);
     fresh.forEach((model, i) => {
       const angle = (i / Math.max(fresh.length, 1)) * 2 * Math.PI;
       const center = anchor?.position ?? { x: 0, y: 0 };
@@ -257,8 +260,32 @@ class NetworkGraph extends Container {
     this.#dirty = true;
   }
 
+  /**
+   * Keeps the labels on screen apart in color, also when `incoming` nodes
+   * bring new labels. Labels already shown come first and, among them,
+   * those with more nodes: they keep their color, the others give way.
+   */
+  #distinctColors(incoming: GraphNode[] = []) {
+    const byCount = (models: Iterable<GraphNode>) => {
+      const counts = new Map<string, number>();
+      for (const model of models) {
+        const label = model.labels[0];
+        if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+      return [...counts].sort((a, b) => b[1] - a[1]).map(([label]) => label);
+    };
+    const shown = byCount([...this.#nodes.values()].map((n) => n.model));
+    const changed = ensureDistinctColors([...shown, ...byCount(incoming)]);
+    if (changed.size === 0) return;
+    for (const node of this.#nodes.values()) {
+      if (changed.has(node.model.labels[0])) node.restyle();
+    }
+  }
+
   /** Applies changed label styles (color, size, caption) to all nodes. */
   restyle() {
+    // A color picked in the legend may now clash with another label.
+    this.#distinctColors();
     for (const node of this.#nodes.values()) node.restyle();
     // Sizes may have changed: let the collision force pick up new radii.
     this.#afterStructureChange();

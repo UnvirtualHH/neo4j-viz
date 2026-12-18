@@ -52,6 +52,7 @@ Connect via the database icon in the bottom bar. For sample data run
 | `pnpm db:seed`                | Load `scripts/seed.cypher` (wipes the database first)                                      |
 | `pnpm db:seed:gods`           | Load the "Graph of the Gods" example instead                                               |
 | `pnpm db:seed:synthetic`      | Load a synthetic test graph (2,000 nodes; `scripts/synthetic.cypher` explains other sizes) |
+| `pnpm db:seed:labels`         | Load a small town with 200 nodes and 12 labels                                             |
 
 ## Docker
 

@@ -9,9 +9,14 @@ import {
 } from "./model";
 import {
   captionFor,
+  colorFor,
   colorForLabel,
+  ensureDistinctColors,
+  PALETTE,
   textColorFor,
   truncate,
+  UNLABELED_COLOR,
+  updateLabelStyle,
   wrapCaption,
 } from "./style";
 
@@ -169,6 +174,34 @@ describe("style", () => {
   it("gives different labels different colors and keeps them stable", () => {
     expect(colorForLabel("TestA")).not.toBe(colorForLabel("TestB"));
     expect(colorForLabel("TestA")).toBe(colorForLabel("TestA"));
+  });
+
+  it("runs through the palette, then makes up further colors", () => {
+    const colors = Array.from({ length: 30 }, (_, n) => colorFor(n));
+    expect(colors.slice(0, PALETTE.length)).toEqual(PALETTE);
+    expect(new Set(colors).size).toBe(30);
+    expect(colors).not.toContain(UNLABELED_COLOR);
+  });
+
+  it("keeps the labels on screen apart, beyond the palette too", () => {
+    // More labels than palette colors: on their own, some must repeat.
+    const labels = Array.from({ length: 15 }, (_, i) => `Many${i}`);
+    for (const label of labels) colorForLabel(label);
+    ensureDistinctColors(labels);
+    const colors = labels.map((label) => colorForLabel(label));
+    expect(new Set(colors).size).toBe(labels.length);
+    expect(colors).not.toContain(UNLABELED_COLOR);
+    // Nothing left to change on a second pass.
+    expect(ensureDistinctColors(labels).size).toBe(0);
+  });
+
+  it("leaves a color the user chose and moves the other label", () => {
+    const taken = colorForLabel("Auto");
+    updateLabelStyle("Chosen", { color: taken });
+    const changed = ensureDistinctColors(["Auto", "Chosen"]);
+    expect([...changed]).toEqual(["Auto"]);
+    expect(colorForLabel("Chosen")).toBe(taken);
+    expect(colorForLabel("Auto")).not.toBe(taken);
   });
 
   it("picks readable text colors and truncates", () => {
